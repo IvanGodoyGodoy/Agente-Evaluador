@@ -4,6 +4,8 @@ Todos los módulos consultan las APIs a través de esta clase, que se encarga de
   - Caché: no repetir consultas ya hechas (RNF-04).
   - Reintentos con espera progresiva ante errores de red o límites de tasa (RNF-03).
   - Registro de cada consulta en registros/consultas.jsonl (RNF-02).
+  - Respeto del límite de tasa de cada servicio (por ejemplo, 1 consulta por
+    segundo en Semantic Scholar).
 """
 
 import hashlib
@@ -37,6 +39,7 @@ class ClienteHTTP:
         self.ruta_registro = ruta_registro
         self.sesion = sesion or requests.Session()
         self.espera_inicial = espera_inicial
+        self._ultima_consulta: dict[str, float] = {}  # servicio -> momento de la última consulta
         self.cache = sqlite3.connect(ruta_cache)
         self.cache.execute(
             "CREATE TABLE IF NOT EXISTS respuestas "
@@ -64,6 +67,7 @@ class ClienteHTTP:
         espera = self.espera_inicial
         ultimo_error = ""
         for intento in range(1, config.MAX_REINTENTOS + 1):
+            self._respetar_limite(servicio)
             try:
                 resp = self.sesion.get(url, params=params, headers=headers,
                                        timeout=config.TIEMPO_LIMITE_SEG)
@@ -89,6 +93,16 @@ class ClienteHTTP:
         raise ErrorServicio(f"{servicio}: {ultimo_error}")
 
     # ------------------------------------------------------------------ #
+    def _respetar_limite(self, servicio: str) -> None:
+        """Espera lo necesario para no superar el límite de tasa del servicio."""
+        intervalo = config.INTERVALO_MINIMO_SEG.get(servicio, 0)
+        anterior = self._ultima_consulta.get(servicio)
+        if intervalo and anterior is not None:
+            faltante = intervalo - (time.monotonic() - anterior)
+            if faltante > 0:
+                time.sleep(faltante)
+        self._ultima_consulta[servicio] = time.monotonic()
+
     @staticmethod
     def _clave(url: str, params: dict) -> str:
         visibles = {k: v for k, v in sorted(params.items()) if k not in PARAMETROS_SENSIBLES}

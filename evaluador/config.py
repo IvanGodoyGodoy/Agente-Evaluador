@@ -29,6 +29,12 @@ MAX_REINTENTOS = 4
 ESPERA_INICIAL_SEG = 1.0
 TIEMPO_LIMITE_SEG = 20
 
+# Tiempo mínimo entre dos consultas al mismo servicio (segundos).
+# Semantic Scholar permite 1 solicitud por segundo con clave: se deja un margen.
+INTERVALO_MINIMO_SEG = {
+    "semantic_scholar": 1.1,
+}
+
 # Umbrales de comparación de metadatos (ajustar con la prueba piloto).
 UMBRAL_TITULO = 90       # similitud mínima de título (0 a 100)
 TOLERANCIA_ANIO = 1      # diferencia de años aceptada (versión en línea vs impresa)

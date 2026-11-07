@@ -78,3 +78,13 @@ def test_cache_evita_consultas_repetidas(crear_cliente):
     v.verificar(PRISMA)
     v.verificar(PRISMA)
     assert len(sesion.llamadas) == 1
+
+
+def test_respeta_limite_de_tasa_de_semantic_scholar(crear_cliente, monkeypatch):
+    import time
+    esperas = []
+    monkeypatch.setattr(time, "sleep", lambda s: esperas.append(s))
+    cliente, _ = crear_cliente([("semanticscholar", 200, {"data": []})])
+    cliente.get_json("semantic_scholar", "https://api.semanticscholar.org/a", {"query": "uno"})
+    cliente.get_json("semantic_scholar", "https://api.semanticscholar.org/a", {"query": "dos"})
+    assert esperas and esperas[0] > 0.9  # la segunda consulta esperó ~1 segundo
