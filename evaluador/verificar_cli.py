@@ -35,6 +35,10 @@ def main() -> None:
         print(f"     {ref.texto_original[:90]}")
         if r.registro:
             print(f"     -> {r.registro.fuente}: {r.registro.titulo[:80]} ({r.registro.anio})")
+        if r.alertas:
+            print(f"     alertas: {', '.join(r.alertas)}")
+        if r.detalle:
+            print(f"     {r.detalle}")
 
     salida = config.CARPETA_REGISTROS / "resultados_verificacion.json"
     salida.write_text(json.dumps(resultados, ensure_ascii=False, indent=2), encoding="utf-8")

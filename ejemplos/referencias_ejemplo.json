@@ -2,7 +2,9 @@
   {
     "texto_original": "PAGE, M. J., et al. The PRISMA 2020 statement: an updated guideline for reporting systematic reviews. BMJ, 2021, 372, n71. DOI: 10.1136/bmj.n71",
     "titulo": "The PRISMA 2020 statement: an updated guideline for reporting systematic reviews",
-    "autores": ["PAGE, M. J."],
+    "autores": [
+      "PAGE, M. J."
+    ],
     "anio": 2021,
     "doi": "10.1136/bmj.n71",
     "_esperado": "correcta"
@@ -10,7 +12,9 @@
   {
     "texto_original": "SHEA, B. J., et al. AMSTAR 2: a critical appraisal tool for systematic reviews... BMJ, 2015. DOI: 10.1136/bmj.j4008",
     "titulo": "AMSTAR 2: a critical appraisal tool for systematic reviews that include randomised or non-randomised studies of healthcare interventions, or both",
-    "autores": ["SHEA, B. J."],
+    "autores": [
+      "SHEA, B. J."
+    ],
     "anio": 2015,
     "doi": "10.1136/bmj.j4008",
     "_esperado": "con metadatos incorrectos (anio: el correcto es 2017)"
@@ -18,7 +22,9 @@
   {
     "texto_original": "LEWIS, P., et al. Retrieval-augmented generation for knowledge-intensive NLP tasks. NeurIPS, 2020.",
     "titulo": "Retrieval-augmented generation for knowledge-intensive NLP tasks",
-    "autores": ["LEWIS, P."],
+    "autores": [
+      "LEWIS, P."
+    ],
     "anio": 2020,
     "doi": "",
     "_esperado": "correcta (encontrada por titulo)"
@@ -26,9 +32,44 @@
   {
     "texto_original": "MARTINEZ, L. y SOTO, R. Agentes autonomos para la evaluacion automatica de tesis en Chile. Revista Chilena de Informatica Educativa, 2024, 12(3), 45-67.",
     "titulo": "Agentes autonomos para la evaluacion automatica de tesis en Chile",
-    "autores": ["MARTINEZ, L.", "SOTO, R."],
+    "autores": [
+      "MARTINEZ, L.",
+      "SOTO, R."
+    ],
     "anio": 2024,
     "doi": "",
     "_esperado": "no encontrada (referencia inventada para la prueba)"
+  },
+  {
+    "texto_original": "MARTINEZ, L. Agentes autonomos para la evaluacion de revisiones sistematicas. BMJ, 2021. DOI: 10.1136/bmj.n71",
+    "titulo": "Agentes autonomos para la evaluacion de revisiones sistematicas",
+    "autores": [
+      "MARTINEZ, L."
+    ],
+    "anio": 2021,
+    "doi": "10.1136/bmj.n71",
+    "_esperado": "no encontrada (alerta doi_de_otra_obra: el DOI es de PRISMA 2020 y el titulo es inventado)"
+  },
+  {
+    "texto_original": "Shea BJ, Reeves BC, Wells G, et al. AMSTAR 2: a critical appraisal tool for systematic reviews... BMJ. 2017;358:j4008.",
+    "titulo": "AMSTAR 2: a critical appraisal tool for systematic reviews that include randomised or non-randomised studies of healthcare interventions, or both",
+    "autores": [
+      "Shea BJ",
+      "Reeves BC",
+      "Wells G"
+    ],
+    "anio": 2017,
+    "doi": "10.1136/bmj.j4008",
+    "_esperado": "correcta (autores en formato Vancouver)"
+  },
+  {
+    "texto_original": "Martinez (2024), en su estudio sobre agentes de busqueda...",
+    "titulo": "",
+    "autores": [
+      "Martinez"
+    ],
+    "anio": 2024,
+    "doi": "",
+    "_esperado": "datos insuficientes (no tiene titulo ni DOI)"
   }
 ]
