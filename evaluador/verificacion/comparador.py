@@ -11,6 +11,13 @@ from rapidfuzz import fuzz
 from evaluador import config
 from evaluador.modelos import Referencia, RegistroBibliografico
 
+# Iniciales del formato Vancouver ("MJ", "M.J.", "B"): mayúsculas, sin minúsculas.
+INICIALES = re.compile(r"^(?:[A-Z]\.?-?){1,3}$")
+
+# Partículas que se ignoran al comparar apellidos ("de la Fuente" -> "fuente").
+PARTICULAS = {"de", "del", "la", "las", "los", "y", "e", "da", "das", "do", "dos",
+              "di", "van", "von", "der", "den", "le"}
+
 
 def normalizar(texto: str) -> str:
     """Minúsculas, sin tildes ni signos, espacios simples."""
@@ -31,23 +38,52 @@ def similitud_titulo(a: str, b: str) -> float:
 
 
 def apellido(nombre: str) -> str:
-    """'PAGE, M. J.' -> 'page'; 'Matthew J. Page' -> 'page'."""
+    """Extrae el apellido en los formatos más comunes:
+
+    'PAGE, M. J.' (APA, ISO 690) -> 'page'
+    'Page MJ'     (Vancouver)    -> 'page'
+    'Matthew J. Page'            -> 'page'
+    """
     nombre = nombre.strip()
     if "," in nombre:
-        nombre = nombre.split(",")[0]
-    else:
-        partes = nombre.split()
-        nombre = partes[-1] if partes else ""
-    return normalizar(nombre)
+        return normalizar(nombre.split(",")[0])
+    partes = nombre.split()
+    if len(partes) > 1 and INICIALES.match(partes[-1]):
+        # Vancouver: el apellido (simple o compuesto) va antes de las iniciales.
+        return normalizar(" ".join(partes[:-1]))
+    return normalizar(partes[-1]) if partes else ""
+
+
+def palabras_apellido(nombre: str) -> list[str]:
+    """Palabras del apellido, sin partículas: 'DE LA FUENTE, J.' -> ['fuente']."""
+    return [p for p in apellido(nombre).split() if p not in PARTICULAS]
 
 
 def primer_autor_coincide(ref: Referencia, reg: RegistroBibliografico) -> bool:
+    """True si todas las palabras del apellido citado aparecen en el primer autor registrado.
+
+    Así se aceptan apellidos compuestos ('GONZÁLEZ PÉREZ, M.' frente a
+    'María González Pérez') y apellidos con partículas ('DE LA FUENTE, J.').
+    """
     if not ref.autores or not reg.autores:
         return True  # sin datos para comparar: no se marca como error
-    buscado = apellido(ref.autores[0])
-    # El apellido puede ser compuesto o venir en otro orden: se busca entre las palabras.
-    palabras_registro = set(normalizar(reg.autores[0]).split())
-    return buscado in palabras_registro or buscado == apellido(reg.autores[0])
+    citadas = palabras_apellido(ref.autores[0])
+    if not citadas:
+        return True
+    registradas = set(normalizar(reg.autores[0]).split())
+    return all(p in registradas for p in citadas)
+
+
+def parece_otra_obra(ref: Referencia, reg: RegistroBibliografico) -> bool:
+    """True si el registro parece ser otra obra: no coinciden ni el título ni el primer autor.
+
+    Se exige que fallen ambos para no acusar sin evidencia: un título abreviado
+    con el autor correcto sigue considerándose la misma obra.
+    """
+    if not ref.titulo or not ref.autores or not reg.autores:
+        return False
+    return (similitud_titulo(ref.titulo, reg.titulo) < config.UMBRAL_TITULO
+            and not primer_autor_coincide(ref, reg))
 
 
 def campos_distintos(ref: Referencia, reg: RegistroBibliografico) -> list[str]:

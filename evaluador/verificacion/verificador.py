@@ -1,10 +1,15 @@
 """Módulo 2: verificación de referencias (RF-04, RF-05, RF-06).
 
 Estrategia:
-  1. Si la referencia trae DOI, se consulta en CrossRef (y en OpenAlex si CrossRef no la tiene).
-  2. Si no trae DOI, o el DOI no existe, se busca por título en OpenAlex y Semantic Scholar.
+  0. Si la referencia no trae título ni DOI, no se puede verificar: datos insuficientes.
+  1. Si trae DOI, se consulta en CrossRef (y en OpenAlex si CrossRef no la tiene).
+     Si el DOI lleva a otra obra (no coinciden ni el título ni el primer autor),
+     se busca además el título citado.
+  2. Si no trae DOI, o el DOI no lleva a la obra citada, se busca por título en
+     OpenAlex y Semantic Scholar.
   3. Se elige el registro con el título más parecido y se comparan los metadatos.
-  4. Resultado: correcta / con metadatos incorrectos / no encontrada / no verificada por error.
+  4. Resultado: correcta / con metadatos incorrectos / no encontrada /
+     no verificada por error / datos insuficientes.
 """
 
 from evaluador import config
@@ -12,7 +17,11 @@ from evaluador.modelos import Estado, Referencia, RegistroBibliografico, Resulta
 from evaluador.servicios import crossref, openalex, semantic_scholar
 from evaluador.servicios.cliente_http import ClienteHTTP, ErrorServicio
 from evaluador.verificacion.comparador import (campos_distintos, normalizar_doi,
-                                               similitud_titulo)
+                                               parece_otra_obra, similitud_titulo)
+
+# Alertas que acompañan al resultado, para que el módulo de reporte las destaque.
+DOI_DE_OTRA_OBRA = "doi_de_otra_obra"    # el DOI citado existe, pero es de otra obra
+DOI_NO_VERIFICADO = "doi_no_verificado"  # no se pudo comprobar el DOI por un error de conexión
 
 
 class Verificador:
@@ -20,8 +29,16 @@ class Verificador:
         self.cliente = cliente or ClienteHTTP()
 
     def verificar(self, ref: Referencia) -> ResultadoVerificacion:
+        # 0. Sin título ni DOI no hay con qué buscar.
+        if not ref.doi and not ref.titulo:
+            return ResultadoVerificacion(
+                ref, Estado.DATOS_INSUFICIENTES,
+                detalle="La referencia no tiene título ni DOI. Revisar si está incompleta "
+                        "o si la ingesta la separó mal.")
+
         consultadas: list[str] = []
         errores: list[str] = []
+        alertas: list[str] = []
 
         def consultar(nombre, funcion, *args):
             consultadas.append(nombre)
@@ -32,15 +49,24 @@ class Verificador:
                 return None
 
         # 1. Búsqueda por DOI.
+        registro_doi = None
+        error_en_doi = False
         if ref.doi:
             doi = normalizar_doi(ref.doi)
-            registro = (consultar("crossref", crossref.buscar_por_doi, doi)
-                        or consultar("openalex (doi)", openalex.buscar_por_doi, doi))
-            if registro:
-                return self._clasificar(ref, registro, consultadas)
+            errores_previos = len(errores)
+            registro_doi = (consultar("crossref", crossref.buscar_por_doi, doi)
+                            or consultar("openalex (doi)", openalex.buscar_por_doi, doi))
+            error_en_doi = len(errores) > errores_previos
+            if registro_doi and not parece_otra_obra(ref, registro_doi):
+                return self._clasificar(ref, registro_doi, consultadas)
+            if registro_doi:
+                # El DOI existe, pero es de otra obra: se busca el título citado.
+                alertas.append(DOI_DE_OTRA_OBRA)
 
         # 2. Búsqueda por título.
+        error_en_titulo = False
         if ref.titulo:
+            errores_previos = len(errores)
             candidatos: list[RegistroBibliografico] = []
             candidatos += consultar("openalex (titulo)", openalex.buscar_por_titulo, ref.titulo) or []
             mejor = self._mejor_candidato(ref, candidatos)
@@ -48,20 +74,27 @@ class Verificador:
                 candidatos += consultar("semantic_scholar", semantic_scholar.buscar_por_titulo,
                                         ref.titulo) or []
                 mejor = self._mejor_candidato(ref, candidatos)
+            error_en_titulo = len(errores) > errores_previos
             if mejor:
                 resultado = self._clasificar(ref, mejor, consultadas)
-                if ref.doi and "doi" not in resultado.campos_distintos:
-                    # El título existe, pero el DOI citado no llevó a ningún registro.
-                    resultado.campos_distintos.append("doi")
-                    resultado.estado = Estado.METADATOS_INCORRECTOS
-                    resultado.detalle = "El DOI citado no existe; la obra se encontró por título."
+                resultado.alertas = alertas
+                if ref.doi:
+                    self._revisar_doi_citado(resultado, registro_doi, error_en_doi)
                 return resultado
 
-        # 3. Sin resultados.
-        if errores:
-            return ResultadoVerificacion(ref, Estado.NO_VERIFICADA_ERROR,
-                                         fuentes_consultadas=consultadas,
+        # 3. No se encontró la obra citada.
+        if error_en_titulo or (error_en_doi and registro_doi is None):
+            # Alguna búsqueda falló: no se puede afirmar que la obra no exista.
+            return ResultadoVerificacion(ref, Estado.NO_VERIFICADA_ERROR, registro=registro_doi,
+                                         fuentes_consultadas=consultadas, alertas=alertas,
                                          detalle="; ".join(errores))
+        if registro_doi:
+            return ResultadoVerificacion(
+                ref, Estado.NO_ENCONTRADA, registro=registro_doi,
+                campos_distintos=campos_distintos(ref, registro_doi),
+                fuentes_consultadas=consultadas, alertas=alertas,
+                detalle="El DOI citado pertenece a otra obra y el título citado no se encontró "
+                        "en ninguna fuente: posible referencia fabricada. Requiere revisión humana.")
         return ResultadoVerificacion(ref, Estado.NO_ENCONTRADA, fuentes_consultadas=consultadas,
                                      detalle="No se encontró en ninguna fuente. Requiere revisión humana.")
 
@@ -83,3 +116,28 @@ class Verificador:
         estado = Estado.METADATOS_INCORRECTOS if distintos else Estado.CORRECTA
         return ResultadoVerificacion(ref, estado, registro=registro, campos_distintos=distintos,
                                      fuentes_consultadas=list(consultadas))
+
+    @staticmethod
+    def _revisar_doi_citado(resultado: ResultadoVerificacion,
+                            registro_doi: RegistroBibliografico | None,
+                            error_en_doi: bool) -> None:
+        """La obra se encontró por título y la referencia traía DOI: ¿qué pasó con el DOI?"""
+        doi_citado = normalizar_doi(resultado.referencia.doi)
+        doi_registro = normalizar_doi(resultado.registro.doi) if resultado.registro else ""
+        if doi_registro == doi_citado:
+            return  # el registro encontrado confirma el DOI (por ejemplo, un DOI de arXiv)
+        if registro_doi is not None:
+            detalle = "El DOI citado pertenece a otra obra; la obra citada se encontró por título."
+        elif doi_registro:
+            detalle = "El DOI citado no coincide con el de la obra encontrada."
+        elif error_en_doi:
+            resultado.alertas.append(DOI_NO_VERIFICADO)
+            resultado.detalle = ("No se pudo comprobar el DOI por un error de conexión; "
+                                 "la obra se encontró por título.")
+            return
+        else:
+            detalle = "El DOI citado no existe; la obra se encontró por título."
+        if "doi" not in resultado.campos_distintos:
+            resultado.campos_distintos.append("doi")
+        resultado.estado = Estado.METADATOS_INCORRECTOS
+        resultado.detalle = detalle

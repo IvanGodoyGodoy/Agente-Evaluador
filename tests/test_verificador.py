@@ -16,6 +16,8 @@ OPENALEX_RAG = {"results": [{
     "authorships": [{"author": {"display_name": "Patrick Lewis"}}],
 }]}
 
+RAG_TITULO = "Retrieval-augmented generation for knowledge-intensive NLP tasks"
+
 PRISMA = Referencia("...", titulo="The PRISMA 2020 statement: an updated guideline for "
                     "reporting systematic reviews", autores=["PAGE, M. J."], anio=2021,
                     doi="10.1136/bmj.n71")
@@ -88,3 +90,57 @@ def test_respeta_limite_de_tasa_de_semantic_scholar(crear_cliente, monkeypatch):
     cliente.get_json("semantic_scholar", "https://api.semanticscholar.org/a", {"query": "uno"})
     cliente.get_json("semantic_scholar", "https://api.semanticscholar.org/a", {"query": "dos"})
     assert esperas and esperas[0] > 0.9  # la segunda consulta esperó ~1 segundo
+
+
+def test_error_de_conexion_en_doi_no_se_informa_como_doi_falso(crear_cliente):
+    cliente, _ = crear_cliente([("api.crossref.org", 503, None),
+                                ("api.openalex.org/works/https://doi.org", 503, None),
+                                ("api.openalex.org/works ", 200, OPENALEX_RAG)])
+    ref = Referencia("...", titulo=RAG_TITULO, autores=["LEWIS, P."], anio=2020,
+                     doi="10.9999/no-se-pudo-comprobar")
+    r = Verificador(cliente).verificar(ref)
+    assert r.estado == Estado.CORRECTA
+    assert "doi" not in r.campos_distintos
+    assert "doi_no_verificado" in r.alertas
+
+
+def test_doi_de_otra_obra_con_titulo_inventado(crear_cliente):
+    cliente, _ = crear_cliente([("api.crossref.org", 200, CROSSREF_PRISMA),
+                                ("api.openalex.org/works ", 200, {"results": []}),
+                                ("semanticscholar", 404, None)])
+    ref = Referencia("...", titulo="Agentes autonomos para evaluar revisiones sistematicas",
+                     autores=["MARTINEZ, L."], anio=2021, doi="10.1136/bmj.n71")
+    r = Verificador(cliente).verificar(ref)
+    assert r.estado == Estado.NO_ENCONTRADA
+    assert "doi_de_otra_obra" in r.alertas
+    assert r.registro.fuente == "crossref"  # evidencia: la obra a la que apunta el DOI
+
+
+def test_doi_de_otra_obra_pero_titulo_real(crear_cliente):
+    cliente, _ = crear_cliente([("api.crossref.org", 200, CROSSREF_PRISMA),
+                                ("api.openalex.org/works ", 200, OPENALEX_RAG)])
+    ref = Referencia("...", titulo=RAG_TITULO, autores=["LEWIS, P."], anio=2020,
+                     doi="10.1136/bmj.n71")
+    r = Verificador(cliente).verificar(ref)
+    assert r.estado == Estado.METADATOS_INCORRECTOS
+    assert r.campos_distintos == ["doi"]
+    assert r.registro.fuente == "openalex"
+
+
+def test_doi_fuera_de_crossref_confirmado_por_el_registro(crear_cliente):
+    rag_con_doi = {"results": [{**OPENALEX_RAG["results"][0],
+                                "doi": "https://doi.org/10.48550/arxiv.2005.11401"}]}
+    cliente, _ = crear_cliente([("api.crossref.org", 404, None),
+                                ("api.openalex.org/works/https://doi.org", 404, None),
+                                ("api.openalex.org/works ", 200, rag_con_doi)])
+    ref = Referencia("...", titulo=RAG_TITULO, autores=["LEWIS, P."], anio=2020,
+                     doi="10.48550/arXiv.2005.11401")
+    r = Verificador(cliente).verificar(ref)
+    assert r.estado == Estado.CORRECTA
+
+
+def test_sin_titulo_ni_doi_son_datos_insuficientes(crear_cliente):
+    cliente, sesion = crear_cliente([])
+    r = Verificador(cliente).verificar(Referencia("Martinez (2024) senala que..."))
+    assert r.estado == Estado.DATOS_INSUFICIENTES
+    assert sesion.llamadas == []  # no se consulta ninguna API

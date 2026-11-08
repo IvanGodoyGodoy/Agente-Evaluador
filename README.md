@@ -45,14 +45,15 @@ Verificar las referencias de ejemplo contra las APIs reales:
 python -m evaluador.verificar_cli ejemplos/referencias_ejemplo.json
 ```
 
-El archivo de ejemplo trae cuatro casos con su resultado esperado: una referencia correcta, una con el año equivocado, una sin DOI y una inventada. Los resultados quedan en `registros/resultados_verificacion.json` y cada consulta a las APIs en `registros/consultas.jsonl`.
+El archivo de ejemplo trae siete casos con su resultado esperado (campo `_esperado`): una referencia correcta, una con el año equivocado, una sin DOI, una inventada, una inventada que usa el DOI de otro artículo, una con autores en formato Vancouver y una sin título ni DOI. Los resultados quedan en `registros/resultados_verificacion.json` y cada consulta a las APIs en `registros/consultas.jsonl`.
 
 ## Cómo funciona la verificación
 
-1. Si la referencia trae DOI, se consulta en CrossRef (y en OpenAlex si CrossRef no la tiene).
-2. Si no trae DOI, o el DOI no existe, se busca por título en OpenAlex y, si no aparece, en Semantic Scholar.
-3. Se comparan título (similitud ≥ 90), primer autor, año (±1) y DOI.
-4. Resultado: `correcta`, `con metadatos incorrectos` (indicando qué campos), `no encontrada` o `no verificada por error`.
+0. Si la referencia no trae título ni DOI, queda como `datos insuficientes`.
+1. Si trae DOI, se consulta en CrossRef (y en OpenAlex si CrossRef no la tiene). Si el DOI lleva a otra obra (no coinciden ni el título ni el primer autor), se busca además el título citado y se agrega la alerta `doi_de_otra_obra`.
+2. Si no trae DOI, o el DOI no lleva a la obra citada, se busca por título en OpenAlex y, si no aparece, en Semantic Scholar.
+3. Se comparan título (similitud ≥ 90), primer autor (acepta apellidos compuestos y formato Vancouver), año (±1) y DOI.
+4. Resultado: `correcta`, `con metadatos incorrectos` (indicando qué campos), `no encontrada`, `no verificada por error` o `datos insuficientes`, junto con las alertas que correspondan.
 
 Ningún paso usa un LLM (RNF-01). Los umbrales están en `evaluador/config.py` y se ajustarán con la prueba piloto.
 

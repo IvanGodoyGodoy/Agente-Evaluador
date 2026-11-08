@@ -32,6 +32,7 @@ class Estado(str, Enum):
     METADATOS_INCORRECTOS = "con metadatos incorrectos"
     NO_ENCONTRADA = "no encontrada"
     NO_VERIFICADA_ERROR = "no verificada por error"  # RNF-03
+    DATOS_INSUFICIENTES = "datos insuficientes"  # sin titulo ni DOI: no se puede verificar
 
 
 @dataclass
@@ -44,6 +45,8 @@ class ResultadoVerificacion:
     campos_distintos: list[str] = field(default_factory=list)
     fuentes_consultadas: list[str] = field(default_factory=list)
     detalle: str = ""
+    # Avisos para el reporte, por ejemplo "doi_de_otra_obra" o "doi_no_verificado".
+    alertas: list[str] = field(default_factory=list)
 
     def a_dict(self) -> dict:
         datos = asdict(self)

@@ -1,6 +1,7 @@
 """Herramientas comunes para las pruebas: un "falso internet" para no llamar a las APIs reales."""
 
 import json
+import time
 
 import pytest
 
@@ -34,7 +35,10 @@ class SesionFalsa:
 
 
 @pytest.fixture
-def crear_cliente(tmp_path):
+def crear_cliente(tmp_path, monkeypatch):
+    # Las pruebas no esperan de verdad entre reintentos ni entre consultas.
+    monkeypatch.setattr(time, "sleep", lambda segundos: None)
+
     def _crear(reglas):
         sesion = SesionFalsa(reglas)
         cliente = ClienteHTTP(ruta_cache=tmp_path / "cache.sqlite",
