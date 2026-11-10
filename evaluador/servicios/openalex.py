@@ -1,5 +1,4 @@
-"""Consultas a la API de OpenAlex: verificación por DOI o título y, más adelante,
-búsqueda de estudios para el agente.
+"""Consultas a la API de OpenAlex: verificación por DOI o título y búsqueda de estudios.
 
 Desde febrero de 2026 OpenAlex pide una clave de API (gratuita). Las consultas
 por DOI o por ID no consumen la cuota diaria; las búsquedas sí (RNF-04).
@@ -26,13 +25,28 @@ def buscar_por_doi(cliente: ClienteHTTP, doi: str) -> RegistroBibliografico | No
     return _a_registro(datos) if datos else None
 
 
-def buscar_por_titulo(cliente: ClienteHTTP, titulo: str, max_resultados: int = 5
+def buscar_por_titulo(cliente: ClienteHTTP, titulo: str,
+                      max_resultados: int = config.CANDIDATOS_POR_TITULO
                       ) -> list[RegistroBibliografico]:
     params = _params_base() | {"search": titulo, "per_page": max_resultados}
     datos = cliente.get_json("openalex", URL_BASE, params)
     if not datos:
         return []
     return [_a_registro(w) for w in datos.get("results", [])]
+
+
+def buscar_trabajos(cliente: ClienteHTTP, consulta: str, cantidad: int,
+                    fecha_limite: str | None = None) -> list[RegistroBibliografico]:
+    """Búsqueda de estudios ordenada por relevancia (RF-07, RF-08).
+
+    OpenAlex combina las palabras de la consulta con AND y busca en título, resumen,
+    texto completo y palabras clave. La fecha límite se aplica como filtro.
+    """
+    params = _params_base() | {"search": consulta, "per_page": cantidad}
+    if fecha_limite:
+        params["filter"] = f"to_publication_date:{fecha_limite}"
+    datos = cliente.get_json("openalex", URL_BASE, params)
+    return [_a_registro(w) for w in (datos or {}).get("results", [])]
 
 
 def _a_registro(w: dict) -> RegistroBibliografico:
@@ -42,5 +56,6 @@ def _a_registro(w: dict) -> RegistroBibliografico:
     return RegistroBibliografico(
         fuente="openalex", titulo=w.get("display_name") or w.get("title") or "",
         autores=autores, anio=w.get("publication_year"), doi=doi,
-        identificador=w.get("id", ""),
+        identificador=w.get("id", ""), fecha_publicacion=w.get("publication_date") or "",
+        tipo=w.get("type") or "",
     )

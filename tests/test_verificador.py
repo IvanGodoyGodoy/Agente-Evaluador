@@ -144,3 +144,76 @@ def test_sin_titulo_ni_doi_son_datos_insuficientes(crear_cliente):
     r = Verificador(cliente).verificar(Referencia("Martinez (2024) senala que..."))
     assert r.estado == Estado.DATOS_INSUFICIENTES
     assert sesion.llamadas == []  # no se consulta ninguna API
+
+
+DATACITE_RAG = {"data": {"id": "10.48550/arxiv.2005.11401", "type": "dois", "attributes": {
+    "doi": "10.48550/arxiv.2005.11401",
+    "titles": [{"title": "Retrieval-Augmented Generation for Knowledge-Intensive NLP Tasks"}],
+    "creators": [{"name": "Lewis, Patrick", "givenName": "Patrick", "familyName": "Lewis"}],
+    "publicationYear": 2020,
+}}}
+
+OPENALEX_PRISMA = {"results": [{
+    "id": "https://openalex.org/W3118615836",
+    "display_name": "The PRISMA 2020 statement: an updated guideline for reporting "
+                    "systematic reviews",
+    "publication_year": 2021,
+    "doi": "https://doi.org/10.1136/bmj.n71",
+    "authorships": [{"author": {"display_name": "Matthew J. Page"}}],
+}]}
+
+
+def test_doi_de_repositorio_se_verifica_en_datacite(crear_cliente):
+    cliente, _ = crear_cliente([("api.crossref.org", 404, None),
+                                ("api.datacite.org", 200, DATACITE_RAG)])
+    ref = Referencia("...", titulo=RAG_TITULO, autores=["LEWIS, P."], anio=2020,
+                     doi="10.48550/arXiv.2005.11401")
+    r = Verificador(cliente).verificar(ref)
+    assert r.estado == Estado.CORRECTA
+    assert r.registro.fuente == "datacite"
+
+
+def test_titulo_sin_subtitulo_se_acepta_si_autor_y_anio_coinciden(crear_cliente):
+    cliente, _ = crear_cliente([("api.openalex.org/works ", 200, OPENALEX_PRISMA)])
+    ref = Referencia("...", titulo="The PRISMA 2020 statement", autores=["PAGE, M. J."],
+                     anio=2021)
+    r = Verificador(cliente).verificar(ref)
+    assert r.estado == Estado.CORRECTA
+    assert "titulo_parcial" in r.alertas
+
+
+def test_titulo_sin_subtitulo_no_se_acepta_sin_autor_y_anio(crear_cliente):
+    cliente, _ = crear_cliente([("api.openalex.org/works ", 200, OPENALEX_PRISMA),
+                                ("semanticscholar", 404, None)])
+    ref = Referencia("...", titulo="The PRISMA 2020 statement", autores=["MOHER, D."],
+                     anio=2009)
+    r = Verificador(cliente).verificar(ref)
+    assert r.estado == Estado.NO_ENCONTRADA
+
+
+def test_crossref_une_titulo_y_subtitulo():
+    from evaluador.servicios.crossref import _a_registro
+    registro = _a_registro({
+        "DOI": "10.1136/bmj.j4008", "title": ["AMSTAR 2"],
+        "subtitle": ["a critical appraisal tool for systematic reviews"],
+        "author": [{"family": "Shea"}], "issued": {"date-parts": [[2017]]},
+    })
+    assert registro.titulo == "AMSTAR 2: a critical appraisal tool for systematic reviews"
+
+
+def test_crossref_informa_anios_en_linea_e_impreso():
+    from evaluador.servicios.crossref import _a_registro
+    registro = _a_registro({
+        "DOI": "10.1/x", "title": ["T"], "author": [{"family": "A"}],
+        "issued": {"date-parts": [[2020, 12]]},
+        "published-online": {"date-parts": [[2020, 12, 1]]},
+        "published-print": {"date-parts": [[2021, 3]]},
+    })
+    assert registro.anios_validos == [2020, 2021]
+
+
+def test_busqueda_por_titulo_pide_10_candidatos(crear_cliente):
+    cliente, sesion = crear_cliente([("api.openalex.org/works ", 200, {"results": []}),
+                                     ("semanticscholar", 404, None)])
+    Verificador(cliente).verificar(Referencia("...", titulo="Un titulo cualquiera"))
+    assert any('"per_page": 10' in llamada for llamada in sesion.llamadas)

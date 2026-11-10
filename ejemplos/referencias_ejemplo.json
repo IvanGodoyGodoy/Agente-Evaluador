@@ -71,5 +71,25 @@
     "anio": 2024,
     "doi": "",
     "_esperado": "datos insuficientes (no tiene titulo ni DOI)"
+  },
+  {
+    "texto_original": "LEWIS, P., et al. Retrieval-augmented generation for knowledge-intensive NLP tasks. arXiv, 2020. DOI: 10.48550/arXiv.2005.11401",
+    "titulo": "Retrieval-augmented generation for knowledge-intensive NLP tasks",
+    "autores": [
+      "LEWIS, P."
+    ],
+    "anio": 2020,
+    "doi": "10.48550/arXiv.2005.11401",
+    "_esperado": "correcta (DOI de arXiv: CrossRef no lo tiene y se verifica en DataCite)"
+  },
+  {
+    "texto_original": "PAGE, M. J., et al. The PRISMA 2020 statement. BMJ, 2021.",
+    "titulo": "The PRISMA 2020 statement",
+    "autores": [
+      "PAGE, M. J."
+    ],
+    "anio": 2021,
+    "doi": "",
+    "_esperado": "correcta, con la alerta titulo_parcial (se cito sin el subtitulo; autor y anio lo confirman)"
   }
 ]
