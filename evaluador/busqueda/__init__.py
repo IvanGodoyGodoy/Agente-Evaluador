@@ -1,4 +1,6 @@
-"""Módulo 3. Búsqueda (RF-07 a RF-09). Búsqueda de referencia por palabras clave (C) y agente ReAct (X) sobre OpenAlex y Semantic Scholar.
+"""Módulo 3. Búsqueda de estudios (RF-07 a RF-09).
 
-Pendiente de implementar.
+- por_palabras_clave.py: búsqueda de referencia (C), una sola consulta, sin LLM.
+- condiciones.py: condiciones comunes a X y C (fuentes, fecha límite, k, exclusiones).
+- El agente ReAct (X) está pendiente de implementar.
 """

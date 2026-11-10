@@ -37,4 +37,8 @@ INTERVALO_MINIMO_SEG = {
 
 # Umbrales de comparación de metadatos (ajustar con la prueba piloto).
 UMBRAL_TITULO = 90       # similitud mínima de título (0 a 100)
-TOLERANCIA_ANIO = 1      # diferencia de años aceptada (versión en línea vs impresa)
+TOLERANCIA_ANIO = 1      # diferencia de años aceptada cuando la fuente informa un solo año
+PALABRAS_MINIMAS_TITULO_PRINCIPAL = 3  # para aceptar un título citado sin subtítulo
+
+# Candidatos que se piden a OpenAlex en cada búsqueda por título.
+CANDIDATOS_POR_TITULO = 10

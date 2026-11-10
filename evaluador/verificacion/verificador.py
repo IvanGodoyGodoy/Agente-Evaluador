@@ -2,22 +2,26 @@
 
 Estrategia:
   0. Si la referencia no trae título ni DOI, no se puede verificar: datos insuficientes.
-  1. Si trae DOI, se consulta en CrossRef (y en OpenAlex si CrossRef no la tiene).
+  1. Si trae DOI, se consulta en CrossRef; si no está, en DataCite (DOI de repositorios
+     y preprints) y, por último, en OpenAlex.
      Si el DOI lleva a otra obra (no coinciden ni el título ni el primer autor),
      se busca además el título citado.
   2. Si no trae DOI, o el DOI no lleva a la obra citada, se busca por título en
      OpenAlex y Semantic Scholar.
-  3. Se elige el registro con el título más parecido y se comparan los metadatos.
+  3. Se elige el registro con el título más parecido y se comparan los metadatos. Si el
+     título citado omite el subtítulo, se acepta solo si el primer autor y el año coinciden.
   4. Resultado: correcta / con metadatos incorrectos / no encontrada /
      no verificada por error / datos insuficientes.
 """
 
 from evaluador import config
 from evaluador.modelos import Estado, Referencia, RegistroBibliografico, ResultadoVerificacion
-from evaluador.servicios import crossref, openalex, semantic_scholar
+from evaluador.servicios import crossref, datacite, openalex, semantic_scholar
 from evaluador.servicios.cliente_http import ClienteHTTP, ErrorServicio
-from evaluador.verificacion.comparador import (campos_distintos, normalizar_doi,
-                                               parece_otra_obra, similitud_titulo)
+from evaluador.verificacion.comparador import (campos_distintos, coincidencia_titulo, comparar,
+                                               corroboran_autor_y_anio, normalizar_doi,
+                                               parece_otra_obra, similitud_titulo,
+                                               titulo_principal)
 
 # Alertas que acompañan al resultado, para que el módulo de reporte las destaque.
 DOI_DE_OTRA_OBRA = "doi_de_otra_obra"    # el DOI citado existe, pero es de otra obra
@@ -55,6 +59,7 @@ class Verificador:
             doi = normalizar_doi(ref.doi)
             errores_previos = len(errores)
             registro_doi = (consultar("crossref", crossref.buscar_por_doi, doi)
+                            or consultar("datacite", datacite.buscar_por_doi, doi)
                             or consultar("openalex (doi)", openalex.buscar_por_doi, doi))
             error_en_doi = len(errores) > errores_previos
             if registro_doi and not parece_otra_obra(ref, registro_doi):
@@ -77,7 +82,7 @@ class Verificador:
             error_en_titulo = len(errores) > errores_previos
             if mejor:
                 resultado = self._clasificar(ref, mejor, consultadas)
-                resultado.alertas = alertas
+                resultado.alertas = alertas + resultado.alertas
                 if ref.doi:
                     self._revisar_doi_citado(resultado, registro_doi, error_en_doi)
                 return resultado
@@ -107,15 +112,25 @@ class Verificador:
         mejor = max(candidatos, key=lambda c: similitud_titulo(ref.titulo, c.titulo))
         if similitud_titulo(ref.titulo, mejor.titulo) >= config.UMBRAL_TITULO:
             return mejor
+        # Segunda opción: coincide solo el título principal (por ejemplo, se citó sin el
+        # subtítulo). Se acepta únicamente si el primer autor y el año lo corroboran.
+        parciales = [c for c in candidatos
+                     if coincidencia_titulo(ref.titulo, c.titulo) == "parcial"
+                     and corroboran_autor_y_anio(ref, c)]
+        if parciales:
+            principal = titulo_principal(ref.titulo)
+            return max(parciales,
+                       key=lambda c: similitud_titulo(principal, titulo_principal(c.titulo)))
         return None
 
     @staticmethod
     def _clasificar(ref: Referencia, registro: RegistroBibliografico,
                     consultadas: list[str]) -> ResultadoVerificacion:
-        distintos = campos_distintos(ref, registro)
+        distintos, observaciones = comparar(ref, registro)
         estado = Estado.METADATOS_INCORRECTOS if distintos else Estado.CORRECTA
         return ResultadoVerificacion(ref, estado, registro=registro, campos_distintos=distintos,
-                                     fuentes_consultadas=list(consultadas))
+                                     fuentes_consultadas=list(consultadas),
+                                     alertas=observaciones)
 
     @staticmethod
     def _revisar_doi_citado(resultado: ResultadoVerificacion,

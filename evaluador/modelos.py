@@ -17,7 +17,7 @@ class Referencia:
 
 @dataclass
 class RegistroBibliografico:
-    """Un registro encontrado en CrossRef, OpenAlex o Semantic Scholar."""
+    """Un registro encontrado en CrossRef, DataCite, OpenAlex o Semantic Scholar."""
 
     fuente: str
     titulo: str
@@ -25,6 +25,11 @@ class RegistroBibliografico:
     anio: int | None
     doi: str = ""
     identificador: str = ""  # ID propio de la fuente (por ejemplo, W123 de OpenAlex)
+    # Años de publicación en línea e impresa, cuando la fuente informa ambos (CrossRef).
+    # Si está vacío, el año se compara con una tolerancia de ±1.
+    anios_validos: list[int] = field(default_factory=list)
+    fecha_publicacion: str = ""  # "AAAA-MM-DD", si la fuente la informa
+    tipo: str = ""  # tipo de documento según la fuente (p. ej., "article", "erratum" en OpenAlex)
 
 
 class Estado(str, Enum):
@@ -51,4 +56,30 @@ class ResultadoVerificacion:
     def a_dict(self) -> dict:
         datos = asdict(self)
         datos["estado"] = self.estado.value
+        return datos
+
+
+@dataclass
+class ResultadoBusqueda:
+    """Resultado de una búsqueda de estudios: la del agente (X) o la de palabras clave (C)."""
+
+    metodo: str                          # "palabras_clave" (C) o "agente" (X)
+    pregunta: str
+    consultas: list[str]                 # consultas enviadas a las fuentes
+    registros: list[RegistroBibliografico]  # estudios encontrados, en orden, como máximo k
+    k: int
+    fecha_limite: str = ""
+    palabras_clave: list[str] = field(default_factory=list)
+    por_fuente: dict[str, int] = field(default_factory=dict)  # resultados recibidos de cada fuente
+    errores: list[str] = field(default_factory=list)
+    fecha_ejecucion: str = ""
+
+    @property
+    def completa(self) -> bool:
+        """False si alguna fuente falló: la búsqueda no debe usarse en el experimento."""
+        return not self.errores
+
+    def a_dict(self) -> dict:
+        datos = asdict(self)
+        datos["completa"] = self.completa
         return datos
