@@ -1,4 +1,4 @@
-"""Estructuras de datos que se pasan entre los módulos (las "tuberías")."""
+"""Estructuras de datos que se pasan entre los módulos."""
 
 from dataclasses import asdict, dataclass, field
 from enum import Enum
@@ -37,7 +37,7 @@ class Estado(str, Enum):
 
 @dataclass
 class ResultadoVerificacion:
-    """Resultado de verificar una referencia, con su evidencia (RNF-08)."""
+    """Resultado de verificar una referencia, con su evidencia."""
 
     referencia: Referencia
     estado: Estado

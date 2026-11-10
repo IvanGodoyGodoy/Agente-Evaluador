@@ -1,7 +1,4 @@
 """Configuración general del evaluador.
-
-Los valores sensibles (claves de API, correo) se leen desde el archivo .env,
-que NO se sube a GitHub. Copia .env.example a .env y completa tus datos.
 """
 
 import os
