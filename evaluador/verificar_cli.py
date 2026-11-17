@@ -1,4 +1,4 @@
-"""Verifica una lista de referencias.
+"""Verifica una lista de referencias desde la línea de comandos.
 
 Uso (con el entorno virtual activado):
     python -m evaluador.verificar_cli ejemplos/referencias_ejemplo.json
