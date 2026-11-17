@@ -9,10 +9,11 @@ from evaluador.servicios.cliente_http import ClienteHTTP
 
 
 class RespuestaFalsa:
-    def __init__(self, estado: int, cuerpo: dict | None = None):
+    def __init__(self, estado: int, cuerpo: dict | None = None, encabezados: dict | None = None):
         self.status_code = estado
         self._cuerpo = cuerpo or {}
         self.text = json.dumps(self._cuerpo)
+        self.headers = encabezados or {}
 
     def json(self):
         return self._cuerpo

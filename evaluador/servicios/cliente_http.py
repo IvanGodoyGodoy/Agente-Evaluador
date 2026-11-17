@@ -3,6 +3,7 @@
 Todos los módulos consultan las APIs a través de esta clase, que se encarga de:
   - Caché: no repetir consultas ya hechas (RNF-04).
   - Reintentos con espera progresiva ante errores de red o límites de tasa (RNF-03).
+    Ante un error 429 la espera es más larga y respeta el encabezado Retry-After.
   - Registro de cada consulta en registros/consultas.jsonl (RNF-02).
   - Respeto del límite de tasa de cada servicio (por ejemplo, 1 consulta por
     segundo en Semantic Scholar).
@@ -13,6 +14,7 @@ import json
 import sqlite3
 import time
 from datetime import datetime, timezone
+from email.utils import parsedate_to_datetime
 from pathlib import Path
 
 import requests
@@ -27,6 +29,31 @@ class ErrorServicio(Exception):
     """El servicio no respondió correctamente después de todos los reintentos."""
 
 
+def encabezado(respuesta, nombre: str) -> str | None:
+    """Valor de un encabezado HTTP de la respuesta, o None si no viene."""
+    encabezados = getattr(respuesta, "headers", None) or {}
+    return encabezados.get(nombre)
+
+
+def segundos_retry_after(valor: str | None) -> float | None:
+    """Interpreta el encabezado Retry-After: segundos ('30') o una fecha HTTP.
+
+    Devuelve None si no viene o no se entiende.
+    """
+    if not valor:
+        return None
+    valor = valor.strip()
+    if valor.isdigit():
+        return float(valor)
+    try:
+        fecha = parsedate_to_datetime(valor)
+    except (TypeError, ValueError):
+        return None
+    if fecha.tzinfo is None:
+        fecha = fecha.replace(tzinfo=timezone.utc)
+    return max(0.0, (fecha - datetime.now(timezone.utc)).total_seconds())
+
+
 class ClienteHTTP:
     def __init__(
         self,
@@ -34,11 +61,13 @@ class ClienteHTTP:
         ruta_registro: Path = config.RUTA_REGISTRO_CONSULTAS,
         sesion: requests.Session | None = None,
         espera_inicial: float = config.ESPERA_INICIAL_SEG,
+        espera_429: float = config.ESPERA_429_SEG,
     ):
         ruta_cache.parent.mkdir(parents=True, exist_ok=True)
         self.ruta_registro = ruta_registro
         self.sesion = sesion or requests.Session()
         self.espera_inicial = espera_inicial
+        self.espera_429 = espera_429
         self._ultima_consulta: dict[str, float] = {}  # servicio -> momento de la última consulta
         self.cache = sqlite3.connect(ruta_cache)
         self.cache.execute(
@@ -65,9 +94,12 @@ class ClienteHTTP:
             return json.loads(cuerpo) if estado == 200 else None
 
         espera = self.espera_inicial
+        espera_429 = self.espera_429
         ultimo_error = ""
         for intento in range(1, config.MAX_REINTENTOS + 1):
             self._respetar_limite(servicio)
+            pausa = espera
+            reintentable = True
             try:
                 resp = self.sesion.get(url, params=params, headers=headers,
                                        timeout=config.TIEMPO_LIMITE_SEG)
@@ -83,12 +115,22 @@ class ClienteHTTP:
                     self._registrar(servicio, url, params, 404, intento=intento)
                     return None
                 ultimo_error = f"HTTP {resp.status_code}"
-                if resp.status_code not in (429, 500, 502, 503, 504):
-                    break  # error que no se arregla reintentando (por ejemplo, 400)
-            self._registrar(servicio, url, params, None, intento=intento, error=ultimo_error)
-            if intento < config.MAX_REINTENTOS:
-                time.sleep(espera)
-                espera *= 2
+                if resp.status_code == 429:
+                    # Límite de tasa: se espera más que ante otros errores y, si el
+                    # servicio indica cuánto esperar (Retry-After), se respeta ese tiempo.
+                    indicada = segundos_retry_after(encabezado(resp, "Retry-After"))
+                    pausa = max(espera_429, indicada or 0)
+                    espera_429 *= 2
+                elif resp.status_code not in (500, 502, 503, 504):
+                    reintentable = False  # error que no se arregla reintentando (por ejemplo, 400)
+            pausa = min(pausa, config.ESPERA_MAXIMA_SEG)
+            ultimo = intento == config.MAX_REINTENTOS or not reintentable
+            self._registrar(servicio, url, params, None, intento=intento, error=ultimo_error,
+                            espera=0 if ultimo else pausa)
+            if ultimo:
+                break
+            time.sleep(pausa)
+            espera *= 2
 
         raise ErrorServicio(f"{servicio}: {ultimo_error}")
 
@@ -116,7 +158,7 @@ class ClienteHTTP:
         self.cache.commit()
 
     def _registrar(self, servicio, url, params, estado, intento=1,
-                   desde_cache=False, error="") -> None:
+                   desde_cache=False, error="", espera=0) -> None:
         entrada = {
             "fecha": datetime.now(timezone.utc).isoformat(),
             "servicio": servicio,
@@ -128,6 +170,8 @@ class ClienteHTTP:
         }
         if error:
             entrada["error"] = error
+        if espera:
+            entrada["espera_seg"] = round(espera, 1)  # pausa antes del siguiente intento
         self.ruta_registro.parent.mkdir(parents=True, exist_ok=True)
         with open(self.ruta_registro, "a", encoding="utf-8") as f:
             f.write(json.dumps(entrada, ensure_ascii=False) + "\n")

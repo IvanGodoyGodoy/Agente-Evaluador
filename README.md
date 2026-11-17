@@ -11,9 +11,10 @@ Evaluador de trabajos basados en revisiones sistemáticas. Su arquitectura de tu
 | 1. Ingesta | `evaluador/ingesta/` | Pendiente |
 | 3. Búsqueda por palabras clave (C) | `evaluador/busqueda/` | Listo (con pruebas) |
 | 3. Búsqueda del agente ReAct (X) | `evaluador/busqueda/` | Pendiente |
-| 4 y 5. Métricas | `evaluador/metricas/` | Pendiente |
+| 4. Métricas de desempeño (recall@k) | `evaluador/metricas/` | Listo (con pruebas) |
+| 5. Métricas éticas | `evaluador/metricas/` | Pendiente |
 | 6. Reporte | `evaluador/reporte/` | Pendiente |
-| Experimentación | `evaluador/experimentacion/` | Pendiente |
+| Experimentación | `evaluador/experimentacion/` | En curso: conjunto de referencia y recall@k de la búsqueda C |
 
 ## Instalación en Windows
 
@@ -54,6 +55,46 @@ python -m evaluador.buscar_cli "What is the effectiveness of mindfulness-based i
 ```
 Muestra las palabras clave, la consulta enviada y los primeros 20 estudios. El resultado completo queda en `registros/busquedas/`.
 
+Medir el recall@100 de la búsqueda por palabras clave en las revisiones publicadas del conjunto de referencia:
+```powershell
+python -m evaluador.recall_cli datos/revisiones.csv datos/incluidos.csv --mostrar-faltantes
+```
+Con `--revision R01` se mide una sola revisión (se puede repetir la opción) y con `--k` se cambia la cantidad de resultados considerados.
+
+## Conjunto de referencia y recall@k
+
+Para contrastar la hipótesis, cada búsqueda se compara con los estudios incluidos en revisiones sistemáticas publicadas. Esos datos se escriben a mano en dos archivos CSV (hay plantillas vacías en `ejemplos/`):
+
+**`revisiones.csv`**: una fila por revisión publicada.
+
+| Columna | Contenido |
+|---|---|
+| `id` | Código corto y único, por ejemplo `R01` |
+| `pregunta` | Pregunta de investigación tal como la informa la revisión |
+| `fecha_limite` | Fecha de la última búsqueda informada por la revisión (2020-12-31). Si solo informa el mes, se usa el último día del mes |
+| `doi_revision` | DOI de la revisión (opcional). Se excluye de los resultados, para que la búsqueda no se encuentre a sí misma |
+| `titulo_revision` | Título de la revisión (opcional, solo como referencia) |
+
+**`incluidos.csv`**: una fila por estudio incluido en cada revisión.
+
+| Columna | Contenido |
+|---|---|
+| `revision` | El `id` de la revisión a la que pertenece |
+| `titulo` | Título del estudio |
+| `doi` | DOI del estudio, si lo tiene. Cada fila necesita título o DOI |
+| `anio` | Año de publicación (opcional, pero mejora la coincidencia por título) |
+| `primer_autor` | Apellido del primer autor (opcional, igual que el año) |
+
+La lista de estudios incluidos suele estar en la tabla de características de los estudios o marcada en las referencias de la revisión. Los archivos se pueden preparar en Excel y guardar como CSV: se aceptan la coma o el punto y coma como separador, fechas como `31-12-2020` o `31/12/2020`, y la columna `año` con tilde. Si hay errores (una fecha que no se entiende, un estudio sin título ni DOI, un estudio repetido, una revisión sin estudios), el comando los lista todos con su número de fila antes de buscar.
+
+Un resultado de la búsqueda corresponde a un estudio incluido si tienen el mismo DOI o el mismo título (similitud ≥ 90), salvo que el año sea claramente distinto, como el protocolo de un ensayo y su artículo de resultados; para un preprint no se exige el año. Si el título del CSV no trae el subtítulo, se acepta solo con el primer autor y el año iguales. Cada estudio se cuenta una sola vez. Así, el recall@k es la proporción de los estudios incluidos que aparecen entre los k primeros resultados (RF-10).
+
+El comando crea una carpeta en `registros/experimentos/` con un JSON por revisión (la búsqueda completa, los estudios encontrados con su posición y los no encontrados) y un `resumen.csv` que se abre directo en Excel. Si una fuente falla, la búsqueda queda marcada como incompleta y no se considera en la mediana; basta con volver a ejecutar el comando, porque la caché no repite las consultas que sí respondieron.
+
+## Límite de consultas (error 429)
+
+Si una API responde 429 (demasiadas consultas), el cliente espera 5, 10 y 20 segundos antes de reintentar, o lo que indique la propia API en el encabezado `Retry-After`, sin superar 60 segundos. Cada espera queda anotada en `registros/consultas.jsonl`. Con las claves de OpenAlex y Semantic Scholar en el `.env`, este error casi no aparece.
+
 ## Cómo funciona la búsqueda por palabras clave (C)
 
 Es la búsqueda de referencia de la hipótesis (RF-08): una sola consulta, sin LLM, sin reformulación ni juicio de relevancia.
@@ -75,13 +116,13 @@ Los pasos 3 y 4 están en `busqueda/condiciones.py` y los usará también el age
 
 Ningún paso usa un LLM (RNF-01). Los umbrales están en `evaluador/config.py` y se ajustarán con la prueba piloto.
 
-## Trabajo en equipo
+## Flujo de trabajo
 
-Cada uno trabaja en una rama propia y se integra a `main` mediante *pull requests*:
+Cada módulo se desarrolla en una rama propia y se integra a `main` mediante un *pull request*:
 ```powershell
-git checkout -b ingesta          # crear tu rama
+git checkout -b recall           # crear la rama
 git add .
-git commit -m "Extraer referencias desde .docx"
-git push -u origin ingesta       # luego abrir el pull request en GitHub
+git commit -m "Recall@k sobre el conjunto de referencia"
+git push -u origin recall        # luego abrir el pull request en GitHub
 ```
-Antes de integrar, el otro integrante revisa el código y se verifica que `pytest` pase.
+Antes de integrar, se verifica que `pytest` pase.

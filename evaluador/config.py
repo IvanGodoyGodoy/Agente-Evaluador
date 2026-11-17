@@ -28,6 +28,10 @@ RUTA_REGISTRO_CONSULTAS = CARPETA_REGISTROS / "consultas.jsonl"
 MAX_REINTENTOS = 4
 ESPERA_INICIAL_SEG = 1.0
 TIEMPO_LIMITE_SEG = 20
+# Ante un error 429 (demasiadas consultas) se espera más: 5, 10, 20 segundos, o lo que
+# indique el servicio en el encabezado Retry-After. Ninguna espera supera el máximo.
+ESPERA_429_SEG = 5.0
+ESPERA_MAXIMA_SEG = 60.0
 
 # Tiempo mínimo entre dos consultas al mismo servicio (segundos).
 # Semantic Scholar permite 1 solicitud por segundo con clave: se deja un margen.

@@ -83,3 +83,26 @@ class ResultadoBusqueda:
         datos = asdict(self)
         datos["completa"] = self.completa
         return datos
+
+
+@dataclass
+class EstudioIncluido:
+    """Un estudio incluido en una revisión sistemática publicada (conjunto de referencia)."""
+
+    titulo: str = ""
+    doi: str = ""
+    anio: int | None = None
+    primer_autor: str = ""  # apellido del primer autor
+    fila: int = 0           # fila del CSV, para los mensajes de error
+
+
+@dataclass
+class RevisionPublicada:
+    """Una revisión sistemática publicada del conjunto de evaluación (D)."""
+
+    id: str
+    pregunta: str
+    fecha_limite: str       # "AAAA-MM-DD": fecha de la búsqueda informada por la revisión
+    doi_revision: str = ""
+    titulo_revision: str = ""
+    incluidos: list[EstudioIncluido] = field(default_factory=list)
