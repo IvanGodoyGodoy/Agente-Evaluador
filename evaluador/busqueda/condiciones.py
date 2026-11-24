@@ -6,11 +6,18 @@ condiciones: mismas fuentes, misma fecha límite, mismo k y mismas exclusiones (
 """
 
 import re
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date
 
 from evaluador.modelos import RegistroBibliografico
+from evaluador.servicios import openalex, semantic_scholar
 from evaluador.verificacion.comparador import normalizar, normalizar_doi, similitud_titulo
+
+# Mismas fuentes para ambas búsquedas, en el orden en que se intercalan sus resultados.
+FUENTES = (
+    ("openalex", openalex.buscar_trabajos),
+    ("semantic_scholar", semantic_scholar.buscar_trabajos),
+)
 
 # Avisos editoriales que no son estudios: correcciones, fe de erratas y retractaciones.
 # Se reconocen por el tipo de documento (OpenAlex) o por el inicio del título.
@@ -105,9 +112,21 @@ def mismo_estudio(a: RegistroBibliografico, b: RegistroBibliografico) -> bool:
     return similitud_titulo(titulo_a, titulo_b) >= SIMILITUD_DUPLICADO
 
 
-def _preferencia(registro: RegistroBibliografico) -> tuple[bool, bool]:
+def preferencia(registro: RegistroBibliografico) -> tuple[bool, bool]:
     """Entre dos versiones del mismo estudio se prefiere la publicada y, luego, la que tiene DOI."""
     return (not es_preprint(registro), bool(registro.doi))
+
+
+def combinar(conservado: RegistroBibliografico,
+             descartado: RegistroBibliografico) -> RegistroBibliografico:
+    """Versión que se conserva de un estudio repetido, con el resumen de la otra si le falta.
+
+    Semantic Scholar no entrega el resumen de algunas editoriales y OpenAlex no siempre
+    lo tiene: así el juicio de pertinencia del agente cuenta con él si alguna fuente lo trae.
+    """
+    if not conservado.resumen and descartado.resumen:
+        return replace(conservado, resumen=descartado.resumen)
+    return conservado
 
 
 def fusionar_por_turnos(listas: list[list[RegistroBibliografico]],
@@ -128,8 +147,11 @@ def fusionar_por_turnos(listas: list[list[RegistroBibliografico]],
             repetido = next((i for i, previo in enumerate(resultado)
                              if mismo_estudio(previo, registro)), None)
             if repetido is not None:
-                if _preferencia(registro) > _preferencia(resultado[repetido]):
-                    resultado[repetido] = registro
+                previo = resultado[repetido]
+                if preferencia(registro) > preferencia(previo):
+                    resultado[repetido] = combinar(registro, previo)
+                else:
+                    resultado[repetido] = combinar(previo, registro)
                 continue
             resultado.append(registro)
             if len(resultado) == k:

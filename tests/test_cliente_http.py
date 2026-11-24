@@ -84,15 +84,33 @@ def test_retry_after_como_fecha():
     assert segundos_retry_after(None) is None
 
 
-def test_429_persistente_termina_en_error_y_queda_registrado(tmp_path, esperas):
-    cliente, sesion = cliente_con(tmp_path, [RespuestaFalsa(429)] * config.MAX_REINTENTOS)
+def test_429_persistente_se_intenta_mas_veces_y_termina_en_error(tmp_path, esperas):
+    cliente, sesion = cliente_con(tmp_path, [RespuestaFalsa(429)] * config.MAX_REINTENTOS_429)
     with pytest.raises(ErrorServicio, match="HTTP 429"):
         cliente.get_json("openalex", URL)
-    assert sesion.llamadas == config.MAX_REINTENTOS
-    assert len(esperas) == config.MAX_REINTENTOS - 1  # no se espera después del último intento
+    assert sesion.llamadas == config.MAX_REINTENTOS_429 == 6
+    # Unos 2 minutos en total; la última espera (80 s) se acota al máximo de 60 s.
+    assert esperas == [5.0, 10.0, 20.0, 40.0, 60.0]  # no se espera después del último intento
     lineas = [json.loads(l) for l in (tmp_path / "consultas.jsonl").read_text("utf-8").splitlines()]
-    assert [l["error"] for l in lineas] == ["HTTP 429"] * config.MAX_REINTENTOS
-    assert [l.get("espera_seg") for l in lineas] == [5.0, 10.0, 20.0, None]
+    assert [l["error"] for l in lineas] == ["HTTP 429"] * config.MAX_REINTENTOS_429
+    assert [l.get("espera_seg") for l in lineas] == [5.0, 10.0, 20.0, 40.0, 60.0, None]
+
+
+def test_error_del_servidor_persistente_se_intenta_las_veces_normales(tmp_path, esperas):
+    cliente, sesion = cliente_con(tmp_path, [RespuestaFalsa(503)] * config.MAX_REINTENTOS)
+    with pytest.raises(ErrorServicio, match="HTTP 503"):
+        cliente.get_json("openalex", URL)
+    assert sesion.llamadas == config.MAX_REINTENTOS and esperas == [1.0, 2.0, 4.0]
+
+
+def test_registra_el_mensaje_del_servicio_sin_las_claves(tmp_path, esperas, monkeypatch):
+    monkeypatch.setattr(config, "SEMANTIC_SCHOLAR_API_KEY", "clave-s2-secreta")
+    cuerpo = {"message": "Too Many Requests", "eco": "clave-s2-secreta"}
+    cliente, _ = cliente_con(tmp_path, [RespuestaFalsa(429, cuerpo), RespuestaFalsa(200, {"ok": 1})])
+    cliente.get_json("semantic_scholar", URL)
+    linea = json.loads((tmp_path / "consultas.jsonl").read_text("utf-8").splitlines()[0])
+    assert "Too Many Requests" in linea["respuesta"]
+    assert "clave-s2-secreta" not in linea["respuesta"]
 
 
 def test_error_400_no_se_reintenta_pero_queda_registrado(tmp_path, esperas):

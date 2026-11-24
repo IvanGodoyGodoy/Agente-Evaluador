@@ -159,3 +159,31 @@ def test_une_titulos_casi_identicos_con_doi_distinto():
 def test_titulos_cortos_distintos_no_se_unen():
     assert len(fusionar_por_turnos([[reg("Estudio 1", doi="10.1/1"),
                                      reg("Estudio 10", doi="10.1/10")]], k=100)) == 2
+
+
+# ------------------------------------------------------------- resúmenes (para el agente)
+def test_reconstruye_el_resumen_desde_el_indice_invertido_de_openalex():
+    from evaluador.servicios.openalex import reconstruir_resumen
+    indice = {"stress": [2], "Mindfulness": [0], "reduces": [1], "anxiety.": [4], "and": [3]}
+    assert reconstruir_resumen(indice) == "Mindfulness reduces stress and anxiety."
+    assert reconstruir_resumen(None) == "" and reconstruir_resumen({}) == ""
+
+
+def test_semantic_scholar_entrega_el_resumen(crear_cliente):
+    from evaluador.servicios import semantic_scholar
+    datos = {"data": [{"paperId": "P1", "title": "T", "year": 2019, "externalIds": {},
+                       "authors": [], "abstract": "Un resumen."},
+                      {"paperId": "P2", "title": "U", "year": 2019, "externalIds": {},
+                       "authors": [], "abstract": None}]}
+    cliente, sesion = crear_cliente([("semanticscholar.org/graph/v1/paper/search ", 200, datos)])
+    registros = semantic_scholar.buscar_trabajos(cliente, "mindfulness", 10)
+    assert "abstract" in sesion.llamadas[0]
+    assert [r.resumen for r in registros] == ["Un resumen.", ""]
+
+
+def test_al_unir_duplicados_se_conserva_el_resumen_de_la_otra_version():
+    sin_resumen = reg(JMIR, doi="10.2196/23491", fuente="s2")
+    con_resumen = RegistroBibliografico("openalex", JMIR, ["A"], 2020, doi="10.2196/23491",
+                                        resumen="Background: ...")
+    fusion = fusionar_por_turnos([[sin_resumen], [con_resumen]], k=100)
+    assert len(fusion) == 1 and fusion[0].fuente == "s2" and fusion[0].resumen == "Background: ..."

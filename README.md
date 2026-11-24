@@ -10,11 +10,12 @@ Evaluador de trabajos basados en revisiones sistemáticas. Su arquitectura de tu
 | 2. Verificación de referencias | `evaluador/verificacion/` | Listo (con pruebas) |
 | 1. Ingesta | `evaluador/ingesta/` | Pendiente |
 | 3. Búsqueda por palabras clave (C) | `evaluador/busqueda/` | Listo (con pruebas) |
-| 3. Búsqueda del agente ReAct (X) | `evaluador/busqueda/` | Pendiente |
+| 3. Búsqueda del agente ReAct (X) | `evaluador/busqueda/` | Listo (con pruebas); parámetros por calibrar en la prueba piloto |
+| Cliente del LLM (cualquier proveedor) | `evaluador/servicios/llm.py` | Listo (con pruebas) |
 | 4. Métricas de desempeño (recall@k) | `evaluador/metricas/` | Listo (con pruebas) |
 | 5. Métricas éticas | `evaluador/metricas/` | Pendiente |
 | 6. Reporte | `evaluador/reporte/` | Pendiente |
-| Experimentación | `evaluador/experimentacion/` | En curso: conjunto de referencia y recall@k de la búsqueda C |
+| Experimentación | `evaluador/experimentacion/` | En curso: recall@k de C y de X, con repeticiones. Faltan las pruebas estadísticas |
 
 ## Instalación en Windows
 
@@ -30,10 +31,11 @@ Evaluador de trabajos basados en revisiones sistemáticas. Su arquitectura de tu
    ```powershell
    pip install -r requirements.txt
    ```
-5. **Configura tus datos:** copia `.env.example` como `.env` y escribe tu correo. Las claves de OpenAlex y Semantic Scholar son opcionales para empezar.
+5. **Configura tus datos:** copia `.env.example` como `.env` y escribe tu correo. Las claves de OpenAlex y Semantic Scholar son opcionales para empezar. Para usar el agente (X) hace falta, además, la clave del LLM (ver [Configurar el LLM](#configurar-el-llm)).
    ```powershell
    copy .env.example .env
    ```
+   Si ya tenías un `.env`, no lo reemplaces: copia en él la sección del LLM de `.env.example`.
 
 ## Uso
 
@@ -55,11 +57,45 @@ python -m evaluador.buscar_cli "What is the effectiveness of mindfulness-based i
 ```
 Muestra las palabras clave, la consulta enviada y los primeros 20 estudios. El resultado completo queda en `registros/busquedas/`.
 
-Medir el recall@100 de la búsqueda por palabras clave en las revisiones publicadas del conjunto de referencia:
+Probar la conexión con el LLM configurado en el `.env` (conviene hacerlo cada vez que se cambia de proveedor):
 ```powershell
-python -m evaluador.recall_cli datos/revisiones.csv datos/incluidos.csv --mostrar-faltantes
+python -m evaluador.probar_llm
 ```
-Con `--revision R01` se mide una sola revisión (se puede repetir la opción) y con `--k` se cambia la cantidad de resultados considerados.
+
+Ejecutar la búsqueda del agente (X) para la misma pregunta. Muestra el razonamiento y las consultas de cada ciclo, y el puntaje de pertinencia de cada estudio:
+```powershell
+python -m evaluador.buscar_cli "What is the effectiveness of mindfulness-based interventions on anxiety in university students?" --fecha-limite 2020-12-31 --metodo agente
+```
+
+Medir el recall@100 de la búsqueda por palabras clave (C) en las revisiones del experimento formal:
+```powershell
+python -m evaluador.recall_cli datos/experimento/revisiones.csv datos/experimento/incluidos.csv --mostrar-faltantes
+```
+Medir el del agente (X), con tres repeticiones por revisión, como indica la hipótesis:
+```powershell
+python -m evaluador.recall_cli datos/experimento/revisiones.csv datos/experimento/incluidos.csv --metodo agente --repeticiones 3
+```
+Con `--revision R01` se mide una sola revisión (se puede repetir la opción) y con `--k` se cambia la cantidad de resultados considerados. Cada repetición del agente usa una semilla distinta (1, 2, 3…; con `--semilla` se cambia la primera). Para la prueba piloto se usan los archivos de `datos/piloto/` (ver la sección siguiente).
+
+Diagnosticar un experimento del agente ya ejecutado, sin volver a consultar las fuentes ni el LLM:
+```powershell
+python -m evaluador.diagnostico_cli registros/experimentos/agente_k100_20261124_195622
+```
+Para cada ejecución muestra el recall@k, cuántos incluidos trajo alguna consulta y, para cada incluido que no quedó entre los k primeros, si ninguna consulta lo trajo (hay que mejorar las consultas) o si lo encontró pero quedó más abajo y con qué puntaje (hay que mejorar el juicio o el orden). También muestra el error completo de las búsquedas incompletas. Con `--mostrar-faltantes`, `recall_cli` muestra lo mismo al terminar cada ejecución.
+
+## Prueba piloto y experimento formal
+
+Las revisiones con que se calibra el agente no se usan después para evaluarlo; si no, el agente quedaría ajustado a los mismos datos con que se mide la hipótesis. Por eso se guardan en carpetas distintas, con el mismo formato:
+
+- `datos/piloto/revisiones.csv` e `incluidos.csv`: revisiones para ajustar las instrucciones y los parámetros del agente, y para confirmar el número de revisiones y la magnitud mínima de mejora;
+- `datos/experimento/revisiones.csv` e `incluidos.csv`: las 25 revisiones del experimento formal, que se miden una vez fijados el agente y el modelo.
+
+R01 pertenece a la prueba piloto. Con ella se hicieron dos ajustes:
+
+1. Limitar las consultas del agente a 4 palabras y a dos conceptos, porque las consultas largas dejaban fuera estudios incluidos que nombran a la población de otra forma («young adults», estudiantes de medicina).
+2. Tomar 100 resultados por fuente en cada consulta, igual que la búsqueda C, porque con consultas cortas otros estudios incluidos quedaban después de los 50 primeros resultados y nunca llegaban a juzgarse.
+
+Cada ajuste de calibración conviene anotarlo con la revisión que lo motivó, para informarlo en la tesis. Como cada ejecución del agente propone consultas distintas, los ajustes se comparan con tres repeticiones y la mediana, igual que en el experimento, y no con una sola ejecución.
 
 ## Conjunto de referencia y recall@k
 
@@ -85,15 +121,21 @@ Para contrastar la hipótesis, cada búsqueda se compara con los estudios inclui
 | `anio` | Año de publicación (opcional, pero mejora la coincidencia por título) |
 | `primer_autor` | Apellido del primer autor (opcional, igual que el año) |
 
-La lista de estudios incluidos suele estar en la tabla de características de los estudios o marcada en las referencias de la revisión. Los archivos se pueden preparar en Excel y guardar como CSV: se aceptan la coma o el punto y coma como separador, fechas como `31-12-2020` o `31/12/2020`, y la columna `año` con tilde. Si hay errores (una fecha que no se entiende, un estudio sin título ni DOI, un estudio repetido, una revisión sin estudios), el comando los lista todos con su número de fila antes de buscar.
+La lista de estudios incluidos suele estar en la tabla de características de los estudios o marcada en las referencias de la revisión. Las plantillas usan punto y coma, que es el separador de Excel en español: así se abren directamente como tabla. Para llenarlas, conviene usar Excel y guardar con «CSV UTF-8». Los archivos se pueden preparar en Excel y guardar como CSV: se aceptan la coma o el punto y coma como separador, fechas como `31-12-2020` o `31/12/2020`, y la columna `año` con tilde. Si hay errores (una fecha que no se entiende, un estudio sin título ni DOI, un estudio repetido, una revisión sin estudios), el comando los lista todos con su número de fila antes de buscar.
 
 Un resultado de la búsqueda corresponde a un estudio incluido si tienen el mismo DOI o el mismo título (similitud ≥ 90), salvo que el año sea claramente distinto, como el protocolo de un ensayo y su artículo de resultados; para un preprint no se exige el año. Si el título del CSV no trae el subtítulo, se acepta solo con el primer autor y el año iguales. Cada estudio se cuenta una sola vez. Así, el recall@k es la proporción de los estudios incluidos que aparecen entre los k primeros resultados (RF-10).
 
-El comando crea una carpeta en `registros/experimentos/` con un JSON por revisión (la búsqueda completa, los estudios encontrados con su posición y los no encontrados) y un `resumen.csv` que se abre directo en Excel. Si una fuente falla, la búsqueda queda marcada como incompleta y no se considera en la mediana; basta con volver a ejecutar el comando, porque la caché no repite las consultas que sí respondieron.
+El comando crea una carpeta en `registros/experimentos/` con:
+
+- un JSON por ejecución (`R01_rep1.json`, `R01_rep2.json`…): la búsqueda completa, los estudios encontrados con su posición y los no encontrados;
+- `resumen.csv`: una fila por ejecución, que se abre directo en Excel. Con el agente incluye además `recall_candidatos` (la proporción de incluidos que trajo alguna consulta, aunque hayan quedado después del puesto k), la semilla, las consultas, los estudios juzgados y pertinentes, el criterio de parada, los tokens y el costo;
+- `por_revision.csv`: el valor de cada revisión para el análisis estadístico. Con el agente es la mediana de sus repeticiones completas; con C, su única ejecución.
+
+Si una fuente o el LLM fallan, la búsqueda queda marcada como incompleta y no se considera en la mediana; basta con volver a ejecutar el comando, porque la caché no repite las consultas a las fuentes que sí respondieron. Las llamadas al LLM no se guardan en caché: una repetición nueva es una ejecución nueva del modelo.
 
 ## Límite de consultas (error 429)
 
-Si una API responde 429 (demasiadas consultas), el cliente espera 5, 10 y 20 segundos antes de reintentar, o lo que indique la propia API en el encabezado `Retry-After`, sin superar 60 segundos. Cada espera queda anotada en `registros/consultas.jsonl`. Con las claves de OpenAlex y Semantic Scholar en el `.env`, este error casi no aparece.
+Si una API responde 429 (demasiadas consultas), el cliente espera 5, 10, 20, 40 y 60 segundos antes de cada nuevo intento (unos 2 minutos en total), o lo que indique la propia API en el encabezado `Retry-After`, sin superar 60 segundos por espera. Ante otros errores temporales intenta 4 veces, con esperas más cortas. Se insiste más con el 429 porque el bloqueo suele ser pasajero y una sola consulta fallida deja incompleta toda la búsqueda del agente. Cada espera queda anotada en `registros/consultas.jsonl`, junto con el mensaje con que el servicio rechazó la consulta (campo `respuesta`). Con las claves de OpenAlex y Semantic Scholar en el `.env`, este error es poco frecuente.
 
 ## Cómo funciona la búsqueda por palabras clave (C)
 
@@ -104,7 +146,49 @@ Es la búsqueda de referencia de la hipótesis (RF-08): una sola consulta, sin L
 3. Se quitan los avisos editoriales que no son estudios (correcciones, fe de erratas, retractaciones), los estudios publicados después de la fecha límite y los DOI excluidos (por ejemplo, la propia revisión).
 4. Las dos listas se unen por turnos (1.º de OpenAlex, 1.º de Semantic Scholar, 2.º de OpenAlex…), sin duplicados, hasta reunir k estudios. Son duplicados los registros con el mismo DOI o con títulos casi idénticos (similitud ≥ 95), como un preprint y su artículo publicado; en ese caso se conserva la versión publicada.
 
-Los pasos 3 y 4 están en `busqueda/condiciones.py` y los usará también el agente (X), para que ambas búsquedas se comparen en igualdad de condiciones (RF-09).
+Los pasos 3 y 4 están en `busqueda/condiciones.py` y los usa también el agente (X), para que ambas búsquedas se comparen en igualdad de condiciones (RF-09).
+
+## Configurar el LLM
+
+El agente usa el formato de la API de OpenAI, que aceptan DeepSeek, Groq, Gemini, OpenRouter y Ollama, entre otros. Cambiar de proveedor es cambiar tres líneas del `.env`: la dirección (`LLM_BASE_URL`), el modelo (`LLM_MODELO`) y la clave (`LLM_API_KEY`). Ningún otro módulo cambia (RNF-09). En `.env.example` están las tres líneas de cada proveedor.
+
+| Proveedor | Costo | Uso recomendado |
+|---|---|---|
+| DeepSeek (`deepseek-flash`) | De pago: US$ 0,30 por millón de tokens de entrada y US$ 1,20 de salida en horario punta; la mitad el resto del día. Se estima que una ejecución del agente cuesta entre US$ 0,05 y 0,10, según el horario y cuántos estudios juzgue | Experimento formal |
+| Groq | Gratis, con límites diarios bajos | Probar el código |
+| Gemini | Gratis, con límites; en la capa gratuita, Google usa lo enviado para mejorar sus productos | Probar el código |
+| OpenRouter (modelos `:free`) | Gratis: 50 consultas al día, o 1.000 con US$ 10 de crédito | Probar el código |
+| Ollama | Gratis, en el propio computador; los modelos pequeños juzgan peor | Probar sin internet |
+
+Pasos:
+
+1. Crea la clave en el sitio del proveedor y escríbela en el `.env`, en `LLM_API_KEY`. **La clave va solo en el `.env`**: nunca en el código, en `.env.example`, en un mensaje ni en una captura.
+2. Ejecuta `python -m evaluador.probar_llm`. Debe terminar con «La conexión funciona».
+3. Si el proveedor responde con un error de parámetros (HTTP 400), deja vacías `LLM_ESFUERZO_RAZONAMIENTO` y `LLM_MODO_JSON`: son opciones de DeepSeek que no todos los proveedores admiten.
+
+Antes de la prueba piloto se fija **un solo modelo** para todo el experimento (RNF-02). Cada resultado registra el modelo que informó el proveedor y su huella de servidor (`system_fingerprint`). Algunos nombres de modelo son alias que el proveedor actualiza (en noviembre de 2026, `deepseek-flash` corresponde a DeepSeek-V4.1-Flash-1017): conviene anotar la versión vigente y ejecutar todas las repeticiones en un período corto. Si responden modelos distintos durante un experimento, `recall_cli` lo advierte al final.
+
+Cada llamada al LLM queda en `registros/llm.jsonl`, con la fecha, el modelo, los parámetros, los mensajes enviados, la respuesta, los tokens y el costo estimado (RNF-02, RNF-06). La clave nunca se registra.
+
+**Privacidad (RNF-07).** El agente envía al LLM solo la pregunta de investigación y los títulos y resúmenes de estudios publicados, que son datos públicos. Los trabajos de estudiantes, en cambio, deben anonimizarse antes de enviar cualquier fragmento al LLM, y no conviene procesarlos con capas gratuitas que usan los datos para entrenar.
+
+## Cómo funciona la búsqueda del agente (X)
+
+Es la búsqueda iterativa de la hipótesis (RF-07), basada en el ciclo ReAct de razonamiento y acción. En cada ciclo:
+
+1. **Pensar.** El LLM analiza la pregunta (población, intervención y resultado) y propone hasta 3 consultas en inglés, de 2 a 4 palabras, que combinan como máximo dos conceptos y varían la forma de nombrar a la población y a la intervención. Las consultas más largas se descartan, porque las fuentes exigen todas las palabras y una consulta larga deja fuera estudios pertinentes. Desde el segundo ciclo recibe lo observado: cuántos estudios nuevos y pertinentes trajo cada consulta y ejemplos de estudios pertinentes y no pertinentes. Con eso decide si seguir y con qué terminología.
+2. **Actuar.** Cada consulta se envía a OpenAlex y a Semantic Scholar y se toman 100 resultados por fuente, la misma profundidad que la búsqueda C, con su fecha límite, sus filtros y su eliminación de duplicados. Las consultas repetidas no se vuelven a ejecutar.
+3. **Observar.** El LLM juzga la pertinencia de cada estudio nuevo por su título y resumen, en lotes de 20, con una escala de 0 (no pertinente) a 3 (claramente pertinente) y un motivo breve. Las revisiones, protocolos y editoriales reciben como máximo 1, porque una revisión sistemática incluye estudios primarios. Los estudios se presentan en **orden aleatorio**, para reducir el sesgo de posición del LLM, con una semilla que queda registrada. Si el LLM omite algún estudio, se le vuelve a pedir.
+
+El ciclo se repite hasta que se cumple un **criterio de parada**: el agente decide que la búsqueda ya cubre la pregunta, un ciclo no trae estudios pertinentes nuevos, se alcanzan 4 ciclos o se reúnen 1.000 estudios distintos (este tope acota el costo).
+
+Al final, todos los estudios encontrados se ordenan por puntaje; a igual puntaje, va primero el que encontraron más consultas distintas y, luego, el que apareció antes. Los k primeros (100) son el resultado. Así ambas búsquedas entregan una lista de hasta k estudios y su recall@k es comparable; los estudios con puntaje 2 o 3 se marcan como pertinentes, que es lo que usará RF-11.
+
+Cada ejecución tarda entre 5 y 10 minutos, sobre todo por el juicio de pertinencia (unos 170 tokens de entrada y 35 de salida por estudio juzgado); el tiempo, los tokens y el costo de cada una quedan en `resumen.csv`.
+
+El LLM no decide si un estudio existe: todos los estudios provienen de las APIs (RNF-01). Si una fuente no responde una consulta, el agente sigue con lo demás y vuelve a intentarla al final del ciclo, después del juicio de pertinencia, cuando ya pasaron algunos minutos; solo si vuelve a fallar, la búsqueda queda incompleta. Si el LLM falla después de sus reintentos, el agente se detiene. El JSON de cada búsqueda guarda el razonamiento de cada ciclo, las consultas, el juicio y el motivo de cada estudio, el criterio de parada, el modelo, la semilla, los tokens y el costo (RNF-02, RNF-08).
+
+Las instrucciones que recibe el LLM están en `busqueda/instrucciones_agente.py` y los parámetros del agente (ciclos, consultas por ciclo, palabras por consulta, resultados por consulta, tamaño de lote, umbral de pertinencia) en `evaluador/config.py`. Ambos se ajustarán con la prueba piloto.
 
 ## Cómo funciona la verificación
 
@@ -120,9 +204,9 @@ Ningún paso usa un LLM (RNF-01). Los umbrales están en `evaluador/config.py` y
 
 Cada módulo se desarrolla en una rama propia y se integra a `main` mediante un *pull request*:
 ```powershell
-git checkout -b recall           # crear la rama
+git checkout -b agente           # crear la rama
 git add .
-git commit -m "Recall@k sobre el conjunto de referencia"
-git push -u origin recall        # luego abrir el pull request en GitHub
+git commit -m "Agente ReAct (X) y cliente del LLM"
+git push -u origin agente        # luego abrir el pull request en GitHub
 ```
 Antes de integrar, se verifica que `pytest` pase.
