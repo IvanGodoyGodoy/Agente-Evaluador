@@ -7,17 +7,11 @@ relevancia: el orden es el que entrega cada fuente.
 
 from datetime import datetime, timezone
 
-from evaluador.busqueda.condiciones import (CondicionesBusqueda, aplicar_filtros,
+from evaluador.busqueda.condiciones import (FUENTES, CondicionesBusqueda, aplicar_filtros,
                                             fusionar_por_turnos)
 from evaluador.busqueda.palabras_clave import extraer_palabras_clave
 from evaluador.modelos import ResultadoBusqueda
-from evaluador.servicios import openalex, semantic_scholar
 from evaluador.servicios.cliente_http import ClienteHTTP, ErrorServicio
-
-FUENTES = (
-    ("openalex", openalex.buscar_trabajos),
-    ("semantic_scholar", semantic_scholar.buscar_trabajos),
-)
 
 
 def buscar_por_palabras_clave(pregunta: str, condiciones: CondicionesBusqueda,

@@ -7,7 +7,7 @@ from evaluador.servicios.cliente_http import ClienteHTTP
 URL_MATCH = "https://api.semanticscholar.org/graph/v1/paper/search/match"
 URL_BUSQUEDA = "https://api.semanticscholar.org/graph/v1/paper/search"
 CAMPOS = "title,year,authors,externalIds"
-CAMPOS_BUSQUEDA = "title,year,authors,externalIds,publicationDate"
+CAMPOS_BUSQUEDA = "title,year,authors,externalIds,publicationDate,abstract"
 MAXIMO_POR_CONSULTA = 100  # límite de la API de búsqueda por relevancia
 
 
@@ -49,4 +49,5 @@ def _a_registro(p: dict) -> RegistroBibliografico:
         autores=[a.get("name", "") for a in p.get("authors") or []],
         anio=p.get("year"), doi=(ids.get("DOI") or "").lower(),
         identificador=p.get("paperId", ""), fecha_publicacion=p.get("publicationDate") or "",
+        resumen=p.get("abstract") or "",  # algunas editoriales no permiten entregarlo
     )

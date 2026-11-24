@@ -1,0 +1,9 @@
+# Git guarda todos los archivos de texto con saltos de línea LF y los entrega en Windows
+# con CRLF. Así no aparecen archivos "modificados" solo por los saltos de línea.
+* text=auto
+
+# Archivos que Git no debe tratar como texto.
+*.png binary
+*.pdf binary
+*.zip binary
+*.sqlite binary

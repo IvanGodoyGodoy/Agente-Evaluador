@@ -96,7 +96,11 @@ class ClienteHTTP:
         espera = self.espera_inicial
         espera_429 = self.espera_429
         ultimo_error = ""
-        for intento in range(1, config.MAX_REINTENTOS + 1):
+        cuerpo_error = ""
+        intentos_maximos = config.MAX_REINTENTOS
+        intento = 0
+        while True:
+            intento += 1
             self._respetar_limite(servicio)
             pausa = espera
             reintentable = True
@@ -105,6 +109,7 @@ class ClienteHTTP:
                                        timeout=config.TIEMPO_LIMITE_SEG)
             except requests.RequestException as e:
                 ultimo_error = f"error de conexión: {e}"
+                cuerpo_error = ""
             else:
                 if resp.status_code == 200:
                     self._guardar(clave, 200, resp.text)
@@ -115,18 +120,22 @@ class ClienteHTTP:
                     self._registrar(servicio, url, params, 404, intento=intento)
                     return None
                 ultimo_error = f"HTTP {resp.status_code}"
+                # El mensaje del servicio ayuda a entender el rechazo (por ejemplo, un 429).
+                cuerpo_error = " ".join((getattr(resp, "text", "") or "").split())[:300]
                 if resp.status_code == 429:
                     # Límite de tasa: se espera más que ante otros errores y, si el
                     # servicio indica cuánto esperar (Retry-After), se respeta ese tiempo.
+                    # Como el bloqueo suele ser pasajero, se intenta más veces.
                     indicada = segundos_retry_after(encabezado(resp, "Retry-After"))
                     pausa = max(espera_429, indicada or 0)
                     espera_429 *= 2
+                    intentos_maximos = max(intentos_maximos, config.MAX_REINTENTOS_429)
                 elif resp.status_code not in (500, 502, 503, 504):
                     reintentable = False  # error que no se arregla reintentando (por ejemplo, 400)
             pausa = min(pausa, config.ESPERA_MAXIMA_SEG)
-            ultimo = intento == config.MAX_REINTENTOS or not reintentable
+            ultimo = intento >= intentos_maximos or not reintentable
             self._registrar(servicio, url, params, None, intento=intento, error=ultimo_error,
-                            espera=0 if ultimo else pausa)
+                            espera=0 if ultimo else pausa, respuesta=cuerpo_error)
             if ultimo:
                 break
             time.sleep(pausa)
@@ -158,7 +167,7 @@ class ClienteHTTP:
         self.cache.commit()
 
     def _registrar(self, servicio, url, params, estado, intento=1,
-                   desde_cache=False, error="", espera=0) -> None:
+                   desde_cache=False, error="", espera=0, respuesta="") -> None:
         entrada = {
             "fecha": datetime.now(timezone.utc).isoformat(),
             "servicio": servicio,
@@ -172,6 +181,11 @@ class ClienteHTTP:
             entrada["error"] = error
         if espera:
             entrada["espera_seg"] = round(espera, 1)  # pausa antes del siguiente intento
+        if respuesta:
+            for clave in (config.OPENALEX_API_KEY, config.SEMANTIC_SCHOLAR_API_KEY):
+                if clave:
+                    respuesta = respuesta.replace(clave, "***")
+            entrada["respuesta"] = respuesta
         self.ruta_registro.parent.mkdir(parents=True, exist_ok=True)
         with open(self.ruta_registro, "a", encoding="utf-8") as f:
             f.write(json.dumps(entrada, ensure_ascii=False) + "\n")

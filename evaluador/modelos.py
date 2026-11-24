@@ -30,6 +30,7 @@ class RegistroBibliografico:
     anios_validos: list[int] = field(default_factory=list)
     fecha_publicacion: str = ""  # "AAAA-MM-DD", si la fuente la informa
     tipo: str = ""  # tipo de documento según la fuente (p. ej., "article", "erratum" en OpenAlex)
+    resumen: str = ""  # abstract, si la fuente lo entrega (lo usa el juicio de pertinencia del agente)
 
 
 class Estado(str, Enum):
@@ -73,6 +74,9 @@ class ResultadoBusqueda:
     por_fuente: dict[str, int] = field(default_factory=dict)  # resultados recibidos de cada fuente
     errores: list[str] = field(default_factory=list)
     fecha_ejecucion: str = ""
+    # Evidencia propia del método (RNF-02, RNF-08). En el agente: ciclos, razonamiento,
+    # juicios de pertinencia, modelo, semilla, criterio de parada, tokens y costo.
+    detalle: dict = field(default_factory=dict)
 
     @property
     def completa(self) -> bool:
