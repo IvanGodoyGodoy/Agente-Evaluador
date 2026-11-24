@@ -52,6 +52,7 @@ SINTAXIS = re.compile(r"\b(?:AND|OR|NOT)\b|[\"“”()\[\]{}*~]")
 @dataclass(frozen=True)
 class ParametrosAgente:
     max_ciclos: int = config.AGENTE_MAX_CICLOS
+    min_ciclos: int = config.AGENTE_MIN_CICLOS  # antes no se acepta la decisión de terminar
     consultas_por_ciclo: int = config.AGENTE_CONSULTAS_POR_CICLO
     max_palabras_consulta: int = config.AGENTE_MAX_PALABRAS_CONSULTA
     resultados_por_consulta: int = config.AGENTE_RESULTADOS_POR_CONSULTA  # por fuente
@@ -137,7 +138,7 @@ def validar_plan(datos, exigir_consultas: bool,
         if largas:
             raise ErrorFormatoLLM(f"todas las consultas tienen más de {max_palabras} palabras; "
                                   f"usa de 2 a {max_palabras}")
-        raise ErrorFormatoLLM("la lista de consultas está vacía")
+        raise ErrorFormatoLLM("faltan las consultas: en este ciclo todavía no se puede terminar")
     return {"razonamiento": " ".join(str(datos.get("razonamiento") or "").split()),
             "consultas": validas, "descartadas": largas, "terminar": bool(terminar)}
 
@@ -215,7 +216,7 @@ class _Agente:
                      "consultas_descartadas": plan["descartadas"],  # más palabras que el máximo
                      "terminar": plan["terminar"], "consultas": []}
             self.ciclos.append(ciclo)
-            if plan["terminar"] and numero > 1:  # en el primer ciclo siempre se busca
+            if plan["terminar"] and numero > self.p.min_ciclos:
                 parada = PARADA_DECISION
                 break
             nuevas = self._consultas_nuevas(plan["consultas"])
@@ -240,7 +241,7 @@ class _Agente:
             if self.tope_alcanzado:
                 parada = PARADA_CANDIDATOS
                 break
-            if numero > 1 and ciclo["pertinentes_nuevos"] == 0:
+            if numero >= max(2, self.p.min_ciclos) and ciclo["pertinentes_nuevos"] == 0:
                 parada = PARADA_SATURACION
                 break
         # Si el agente se detuvo antes de reintentarlas, las fallas quedan registradas.
@@ -253,6 +254,9 @@ class _Agente:
 
     # ------------------------------------------------------------------ pensar
     def _pensar(self, numero: int) -> dict:
+        # Durante los primeros ciclos el agente debe proponer consultas: la búsqueda X se
+        # define por reformular al menos una vez (RF-07). Después puede decidir terminar.
+        puede_terminar = numero > self.p.min_ciclos
         if numero == 1:
             usuario = instrucciones.mensaje_primeras_consultas(
                 self.pregunta, self.condiciones.fecha_limite, self.p.consultas_por_ciclo)
@@ -268,12 +272,13 @@ class _Agente:
                 historial=[c for ciclo in self.ciclos for c in ciclo["consultas"]],
                 total=len(self.candidatos), pertinentes=len(pertinentes),
                 ejemplos_pertinentes=[self._titulo_corto(c) for c in pertinentes[:10]],
-                ejemplos_no_pertinentes=[self._titulo_corto(c) for c in no_pertinentes[:5]])
+                ejemplos_no_pertinentes=[self._titulo_corto(c) for c in no_pertinentes[:5]],
+                puede_terminar=puede_terminar)
         maximo = self.p.max_palabras_consulta
         mensajes = [{"role": "system", "content": instrucciones.sistema_consultas(maximo)},
                     {"role": "user", "content": usuario}]
         plan, respuesta = self.llm.completar_json(
-            mensajes, validar=lambda datos: validar_plan(datos, numero == 1, maximo),
+            mensajes, validar=lambda datos: validar_plan(datos, not puede_terminar, maximo),
             etiqueta=self._etiqueta("consultas", numero))
         self._contabilizar(respuesta)
         return plan

@@ -67,7 +67,7 @@ def _fecha(fecha_limite: str | None) -> str:
 
 def mensaje_primeras_consultas(pregunta: str, fecha_limite: str | None, maximo: int) -> str:
     return (f"Pregunta de investigación: {pregunta}\n{_fecha(fecha_limite)}\n"
-            f"Analiza los conceptos de la pregunta y propone hasta {maximo} consultas para "
+            f"Analiza los conceptos de la pregunta y propón hasta {maximo} consultas para "
             "comenzar la búsqueda.")
 
 
@@ -75,8 +75,10 @@ def mensaje_nuevas_consultas(pregunta: str, fecha_limite: str | None, maximo: in
                              ciclo: int, max_ciclos: int, historial: list[dict],
                              total: int, pertinentes: int,
                              ejemplos_pertinentes: list[str],
-                             ejemplos_no_pertinentes: list[str]) -> str:
-    """historial: una entrada por consulta ejecutada, con encontrados, nuevos y pertinentes."""
+                             ejemplos_no_pertinentes: list[str],
+                             puede_terminar: bool = True) -> str:
+    """historial: una entrada por consulta ejecutada, con encontrados, nuevos y pertinentes.
+    Mientras no se cumpla el mínimo de ciclos, no se ofrece la opción de terminar."""
     lineas = [f"Pregunta de investigación: {pregunta}"]
     if fecha_limite:
         lineas.append(_fecha(fecha_limite).rstrip())
@@ -94,12 +96,16 @@ def mensaje_nuevas_consultas(pregunta: str, fecha_limite: str | None, maximo: in
     if ejemplos_no_pertinentes:
         lineas += ["", "Estudios del último ciclo juzgados no pertinentes:"]
         lineas += [f"- {t}" for t in ejemplos_no_pertinentes]
-    lineas += ["", "Decide si conviene seguir buscando. Si las consultas ya cubren bien la "
-               'pregunta y es poco probable encontrar más estudios pertinentes, responde con '
-               '"terminar": true y una lista de consultas vacía. Si no, propone hasta '
-               f"{maximo} consultas nuevas que puedan encontrar estudios pertinentes que las "
-               "anteriores no encontraron, por ejemplo con otra terminología o con otras "
-               "formas de nombrar a la población o a la intervención."]
+    nuevas = (f"{maximo} consultas nuevas que puedan encontrar estudios pertinentes que las "
+              "anteriores no encontraron, por ejemplo con otra terminología o con otras formas "
+              "de nombrar a la población o a la intervención.")
+    if puede_terminar:
+        lineas += ["", "Decide si conviene seguir buscando. Si las consultas ya cubren bien la "
+                   "pregunta y es poco probable encontrar más estudios pertinentes, responde con "
+                   '"terminar": true y una lista de consultas vacía. Si no, propón hasta ' + nuevas]
+    else:
+        lineas += ["", "En este ciclo todavía no se puede terminar la búsqueda. Propón hasta "
+                   + nuevas]
     return "\n".join(lineas)
 
 
