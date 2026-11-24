@@ -80,6 +80,9 @@ def fuentes(monkeypatch):
 
 
 def ejecutar(llm, condiciones=None, **opciones):
+    # Salvo que la prueba indique otros parámetros, el agente puede terminar desde el segundo
+    # ciclo: así cada prueba programa solo las rondas que necesita.
+    opciones.setdefault("parametros", ParametrosAgente(min_ciclos=1))
     return buscar_con_agente(PREGUNTA, condiciones or CondicionesBusqueda(), cliente=object(),
                              llm=llm, **opciones)
 
@@ -102,7 +105,7 @@ def test_ciclo_completo_con_las_apis_simuladas(crear_cliente):
     llm = LLMSimulado([plan("mindfulness app students"), plan(terminar=True)])
 
     r = buscar_con_agente(PREGUNTA, CondicionesBusqueda(k=100, fecha_limite="2021-07-16"),
-                          cliente, llm=llm)
+                          cliente, llm=llm, parametros=ParametrosAgente(min_ciclos=1))
 
     assert r.metodo == "agente" and r.completa
     assert r.consultas == ["mindfulness app students"]
@@ -186,6 +189,26 @@ def test_si_todas_las_consultas_son_largas_se_vuelven_a_pedir():
     assert validar_plan(largas, False, max_palabras=6)["consultas"] == largas["consultas"]
 
 
+def test_el_agente_reformula_al_menos_una_vez_antes_de_poder_terminar(fuentes):
+    # Con los parámetros por defecto (mínimo 2 ciclos), la decisión de terminar del segundo
+    # ciclo no se acepta ni se ofrece: X se define por reformular sus consultas.
+    simuladas = fuentes(openalex={"q1": [mindfulness("anxiety")], "q2": [mindfulness("mood")]})
+    llm = LLMSimulado([plan("q1"), plan("q2", terminar=True), plan(terminar=True)])
+    r = buscar_con_agente(PREGUNTA, CondicionesBusqueda(), cliente=object(), llm=llm)
+    assert ParametrosAgente().min_ciclos == 2
+    assert simuladas.consultas() == ["q1", "q2"]
+    assert r.detalle["criterio_parada"] == PARADA_DECISION
+    segunda, tercera = [m[-1]["content"] for etapa, m, _ in llm.llamadas if etapa == "consultas"][1:]
+    assert "todavía no se puede terminar" in segunda and '"terminar": true' not in segunda
+    assert '"terminar": true' in tercera
+
+
+def test_antes_del_minimo_de_ciclos_se_exigen_consultas():
+    with pytest.raises(ErrorFormatoLLM, match="todavía no se puede terminar"):
+        validar_plan({"consultas": [], "terminar": True}, exigir_consultas=True, max_palabras=4)
+    assert validar_plan({"consultas": [], "terminar": True}, False, 4)["terminar"] is True
+
+
 def test_el_primer_ciclo_siempre_busca_aunque_el_llm_quiera_terminar(fuentes):
     simuladas = fuentes(openalex={"q1": [mindfulness("anxiety")]})
     ejecutar(LLMSimulado([plan("q1", terminar=True), plan(terminar=True)]))
@@ -247,7 +270,7 @@ def test_orden_aleatorio_reproducible_con_la_semilla(fuentes):
 def test_juzga_por_lotes(fuentes):
     fuentes(openalex={"q1": [mindfulness(t) for t in TEMAS]})
     llm = LLMSimulado([plan("q1"), plan(terminar=True)])
-    ejecutar(llm, parametros=ParametrosAgente(lote_juicio=6))
+    ejecutar(llm, parametros=ParametrosAgente(lote_juicio=6, min_ciclos=1))
     assert [len(re.findall(r"^\[\d+\]", m, re.MULTILINE)) for m in llm.juicios()] == [6, 6, 3]
 
 

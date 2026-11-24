@@ -94,6 +94,7 @@ R01 pertenece a la prueba piloto. Con ella se hicieron dos ajustes:
 
 1. Limitar las consultas del agente a 4 palabras y a dos conceptos, porque las consultas largas dejaban fuera estudios incluidos que nombran a la población de otra forma («young adults», estudiantes de medicina).
 2. Tomar 100 resultados por fuente en cada consulta, igual que la búsqueda C, porque con consultas cortas otros estudios incluidos quedaban después de los 50 primeros resultados y nunca llegaban a juzgarse.
+3. Exigir al menos dos ciclos. En una ejecución el agente terminó después del primero, con solo tres consultas y sin reformularlas, y su recall igualó al de C. El ajuste se apoya además en la definición de X, que exige reformular las consultas.
 
 Cada ajuste de calibración conviene anotarlo con la revisión que lo motivó, para informarlo en la tesis. Como cada ejecución del agente propone consultas distintas, los ajustes se comparan con tres repeticiones y la mediana, igual que en el experimento, y no con una sola ejecución.
 
@@ -180,7 +181,7 @@ Es la búsqueda iterativa de la hipótesis (RF-07), basada en el ciclo ReAct de 
 2. **Actuar.** Cada consulta se envía a OpenAlex y a Semantic Scholar y se toman 100 resultados por fuente, la misma profundidad que la búsqueda C, con su fecha límite, sus filtros y su eliminación de duplicados. Las consultas repetidas no se vuelven a ejecutar.
 3. **Observar.** El LLM juzga la pertinencia de cada estudio nuevo por su título y resumen, en lotes de 20, con una escala de 0 (no pertinente) a 3 (claramente pertinente) y un motivo breve. Las revisiones, protocolos y editoriales reciben como máximo 1, porque una revisión sistemática incluye estudios primarios. Los estudios se presentan en **orden aleatorio**, para reducir el sesgo de posición del LLM, con una semilla que queda registrada. Si el LLM omite algún estudio, se le vuelve a pedir.
 
-El ciclo se repite hasta que se cumple un **criterio de parada**: el agente decide que la búsqueda ya cubre la pregunta, un ciclo no trae estudios pertinentes nuevos, se alcanzan 4 ciclos o se reúnen 1.000 estudios distintos (este tope acota el costo).
+El ciclo se repite hasta que se cumple un **criterio de parada**: el agente decide que la búsqueda ya cubre la pregunta, un ciclo no trae estudios pertinentes nuevos, se alcanzan 4 ciclos o se reúnen 1.000 estudios distintos (este tope acota el costo). Los dos primeros ciclos son obligatorios: el agente siempre reformula sus consultas al menos una vez, porque eso es lo que define a la búsqueda iterativa (X). Recién desde el tercer ciclo se le ofrece terminar.
 
 Al final, todos los estudios encontrados se ordenan por puntaje; a igual puntaje, va primero el que encontraron más consultas distintas y, luego, el que apareció antes. Los k primeros (100) son el resultado. Así ambas búsquedas entregan una lista de hasta k estudios y su recall@k es comparable; los estudios con puntaje 2 o 3 se marcan como pertinentes, que es lo que usará RF-11.
 
@@ -188,7 +189,7 @@ Cada ejecución tarda entre 5 y 10 minutos, sobre todo por el juicio de pertinen
 
 El LLM no decide si un estudio existe: todos los estudios provienen de las APIs (RNF-01). Si una fuente no responde una consulta, el agente sigue con lo demás y vuelve a intentarla al final del ciclo, después del juicio de pertinencia, cuando ya pasaron algunos minutos; solo si vuelve a fallar, la búsqueda queda incompleta. Si el LLM falla después de sus reintentos, el agente se detiene. El JSON de cada búsqueda guarda el razonamiento de cada ciclo, las consultas, el juicio y el motivo de cada estudio, el criterio de parada, el modelo, la semilla, los tokens y el costo (RNF-02, RNF-08).
 
-Las instrucciones que recibe el LLM están en `busqueda/instrucciones_agente.py` y los parámetros del agente (ciclos, consultas por ciclo, palabras por consulta, resultados por consulta, tamaño de lote, umbral de pertinencia) en `evaluador/config.py`. Ambos se ajustarán con la prueba piloto.
+Las instrucciones que recibe el LLM están en `busqueda/instrucciones_agente.py` y los parámetros del agente (ciclos mínimos y máximos, consultas por ciclo, palabras por consulta, resultados por consulta, tamaño de lote, umbral de pertinencia) en `evaluador/config.py`. Ambos se ajustarán con la prueba piloto.
 
 ## Cómo funciona la verificación
 

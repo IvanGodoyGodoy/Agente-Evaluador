@@ -76,6 +76,7 @@ RUTA_REGISTRO_LLM = CARPETA_REGISTROS / "llm.jsonl"
 # ---------------------------------------------------------------------- agente (X)
 # Valores iniciales: se ajustarán con la prueba piloto, antes del experimento formal.
 AGENTE_MAX_CICLOS = 4                # ciclos de pensar, consultar y observar
+AGENTE_MIN_CICLOS = 2                # reformula al menos una vez: sin eso no es una búsqueda iterativa
 AGENTE_CONSULTAS_POR_CICLO = 3       # consultas nuevas que puede proponer en cada ciclo
 AGENTE_MAX_PALABRAS_CONSULTA = 4     # las fuentes exigen todas las palabras: más palabras, menos estudios
 AGENTE_RESULTADOS_POR_CONSULTA = 100 # estudios que se piden a cada fuente por consulta (igual que C)
