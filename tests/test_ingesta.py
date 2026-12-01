@@ -169,6 +169,22 @@ def test_busqueda_sin_titulo_de_metodo_usa_los_parrafos_que_hablan_de_la_busqued
     assert b.fechas == ["últimos 10 años"]
 
 
+def test_el_encabezado_en_negrita_de_una_tabla_no_cierra_el_metodo():
+    # En un PDF, la fila de encabezado de una tabla en negrita se lee como un título.
+    parrafos = [Parrafo("2. Metodología", titulo=True),
+                Parrafo("Se buscó en Scopus el 3 de mayo de 2024."),
+                Parrafo("Fuente Ecuación utilizada", titulo=True),
+                Parrafo('Scopus ("gamification" OR "gamified") AND students'),
+                Parrafo("Participantes", titulo=True),
+                Parrafo("Se incluyeron estudiantes de pregrado."),
+                Parrafo("3. Resultados", titulo=True),
+                Parrafo('Otra tabla con "a" OR "b" que ya no es del método.')]
+    b = extraer_busqueda(parrafos)
+    assert b.seccion_encontrada and b.bases_de_datos == ["Scopus"]
+    assert len(b.ecuaciones) == 1 and "gamified" in b.ecuaciones[0]
+    assert b.criterios_inclusion  # «se incluyeron», bajo el subtítulo «Participantes»
+
+
 # ------------------------------------------------------------- comando ingesta_cli
 def test_ingesta_cli_guarda_el_resultado_y_las_referencias_para_verificar(docx, tmp_path,
                                                                           monkeypatch, capsys):

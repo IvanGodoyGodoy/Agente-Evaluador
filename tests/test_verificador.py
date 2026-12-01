@@ -217,3 +217,39 @@ def test_busqueda_por_titulo_pide_10_candidatos(crear_cliente):
                                      ("semanticscholar", 404, None)])
     Verificador(cliente).verificar(Referencia("...", titulo="Un titulo cualquiera"))
     assert any('"per_page": 10' in llamada for llamada in sesion.llamadas)
+
+
+# Caso real: OpenAlex registra el informe de la OMS de 2022 con el año 2026.
+INFORME = Referencia("...", titulo="World mental health report: Transforming mental health for all",
+                     autores=["World Health Organization"], anio=2022)
+
+
+def informe_openalex(*anios):
+    return {"results": [{"id": f"https://openalex.org/W{i}", "publication_year": anio,
+                         "display_name": "World mental health report. Transforming mental "
+                                         "health for all.", "doi": None, "authorships": []}
+                        for i, anio in enumerate(anios)]}
+
+
+def test_entre_registros_duplicados_se_elige_el_que_coincide(crear_cliente):
+    cliente, _ = crear_cliente([("api.openalex.org/works ", 200, informe_openalex(2026, 2022))])
+    r = Verificador(cliente).verificar(INFORME)
+    assert r.estado == Estado.CORRECTA and r.registro.anio == 2022
+
+
+def test_un_anio_distinto_se_confirma_con_otra_fuente(crear_cliente):
+    s2 = {"data": [{"paperId": "abc", "title": "World mental health report: transforming mental "
+                                               "health for all", "year": 2022, "authors": []}]}
+    cliente, _ = crear_cliente([("api.openalex.org/works ", 200, informe_openalex(2026)),
+                                ("semanticscholar", 200, s2)])
+    r = Verificador(cliente).verificar(INFORME)
+    assert r.estado == Estado.CORRECTA and r.registro.fuente == "semantic_scholar"
+    assert "anio_segun_otra_fuente" in r.alertas
+    assert r.detalle == "openalex informa el año 2026; semantic_scholar confirma el año citado (2022)."
+
+
+def test_si_ninguna_otra_fuente_confirma_el_anio_se_mantiene_el_error(crear_cliente):
+    cliente, _ = crear_cliente([("api.openalex.org/works ", 200, informe_openalex(2026)),
+                                ("semanticscholar", 404, None)])
+    r = Verificador(cliente).verificar(INFORME)
+    assert r.estado == Estado.METADATOS_INCORRECTOS and r.campos_distintos == ["anio"]

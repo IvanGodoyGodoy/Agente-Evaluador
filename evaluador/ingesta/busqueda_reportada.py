@@ -14,9 +14,16 @@ from evaluador.modelos import InformacionBusqueda
 TITULO_METODO = re.compile(
     r"metodolog[ií]a|\bm[eé]todos?\b|materiales?\s+y\s+m[eé]todos|estrategia\s+de\s+b[uú]squeda"
     r"|b[uú]squeda\s+(bibliogr[aá]fica|de\s+(la\s+)?(informaci[oó]n|literatura)|sistem[aá]tica)"
-    r"|fuentes\s+de\s+(informaci[oó]n|datos)|bases\s+de\s+datos|selecci[oó]n\s+de\s+(los\s+)?(estudios|art[ií]culos)"
+    r"|fuentes\s+de\s+(informaci[oó]n|datos)|bases?\s+de\s+datos|selecci[oó]n\s+de\s+(los\s+)?(estudios|art[ií]culos)"
     r"|criterios\s+de\s+(inclusi[oó]n|exclusi[oó]n|elegibilidad)|search\s+strategy|\bmethods?\b"
     r"|methodology|eligibility\s+criteria|information\s+sources", re.IGNORECASE)
+# Títulos que cierran la sección de método aunque no lleven número.
+OTRA_SECCION = re.compile(
+    r"^\s*(introducci[oó]n|marco\s+(te[oó]rico|conceptual)|antecedentes|resultados?|hallazgos"
+    r"|discusi[oó]n|conclusi[oó]n(es)?|limitaciones|referencias|bibliograf[ií]a|anexos?"
+    r"|ap[eé]ndices?|agradecimientos|resumen|abstract|introduction|results|findings|discussion"
+    r"|conclusions?|references)\b", re.IGNORECASE)
+NUMERADO = re.compile(r"^\s*(\d+(\.\d+)*|[IVX]+)[.)]?\s+\S")
 PALABRAS_BUSQUEDA = re.compile(r"b[uú]squeda|se\s+busc[oó]|bases?\s+de\s+datos|search(ed)?\b",
                                re.IGNORECASE)
 
@@ -52,11 +59,16 @@ PRISMA = re.compile(r"\bPRISMA\b")
 
 def seccion_de_metodo(parrafos: list[Parrafo]) -> list[str]:
     """Párrafos bajo títulos de método o búsqueda, hasta el siguiente título de otro tipo.
-    Si no hay títulos reconocibles, los párrafos que hablan de la búsqueda."""
+
+    Dentro del método, un título sin número que no es el de otra sección no la cierra: puede
+    ser el encabezado en negrita de una tabla en un PDF o un subtítulo como «Participantes»."""
     textos, dentro = [], False
     for p in parrafos:
         if p.titulo:
-            dentro = bool(TITULO_METODO.search(p.texto))
+            if TITULO_METODO.search(p.texto):
+                dentro = True
+            elif not dentro or NUMERADO.match(p.texto) or OTRA_SECCION.match(p.texto):
+                dentro = False
             continue
         if dentro:
             textos.append(p.texto)

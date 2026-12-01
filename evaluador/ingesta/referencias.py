@@ -37,6 +37,8 @@ INICIO_APA = re.compile(rf"^[{MAYUS}][\w'’\-]+(?:\s[{MAYUS}][\w'’\-]+)*,\s*[
 INICIO_FECHA = re.compile(r"^[^()]{2,150}\(\s*(\d{4}[a-z]?|s\.\s?f\.|n\.\s?d\.)", re.IGNORECASE)
 INICIAL = re.compile(rf"^[{MAYUS}]\.(?:-?[{MAYUS}]\.)*,?$")
 CONECTORES = {"y", "e", "and", "&", "et", "et.", "al.", "al"}
+# Partículas en minúscula al inicio de un apellido: «de-Marcos, L.», «van der Waal, M.».
+PARTICULA = r"(?:(?:de|del|la|las|los|da|das|do|dos|di|van|von|der|den|le|ten|ter)[\s\-])"
 FIN_FRASE = re.compile(r"(?<=[.?!])\s+(?=[\"“«(¿¡\[" + MAYUS + r"\d])")
 SIN_TITULO = re.compile(r"^(recuperado|disponible|retrieved|available|consultado|accedido|"
                         r"\[en l[ií]nea\]|en:|in:)", re.IGNORECASE)
@@ -216,7 +218,7 @@ def _apa(texto: str):
 
 def _autores_apa(texto: str) -> list[str]:
     texto = re.sub(r",?\s+(&|y|and)\s+", ", ", texto.strip())
-    autores = re.findall(rf"[{MAYUS}][^,]*?,\s*(?:[{MAYUS}]\.\s?-?\s?)+", texto)
+    autores = re.findall(rf"{PARTICULA}*[{MAYUS}][^,]*?,\s*(?:[{MAYUS}]\.\s?-?\s?)+", texto)
     return [a.strip() for a in autores] or ([texto.rstrip(".")] if texto else [])
 
 
