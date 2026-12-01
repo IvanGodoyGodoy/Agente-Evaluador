@@ -8,8 +8,11 @@ Estrategia:
      se busca además el título citado.
   2. Si no trae DOI, o el DOI no lleva a la obra citada, se busca por título en
      OpenAlex y Semantic Scholar.
-  3. Se elige el registro con el título más parecido y se comparan los metadatos. Si el
-     título citado omite el subtítulo, se acepta solo si el primer autor y el año coinciden.
+  3. Se elige el registro con el título más parecido y se comparan los metadatos. Si varios
+     registros tienen el título citado (duplicados), se prefiere el que menos difiere de la
+     referencia. Si el título citado omite el subtítulo, se acepta solo si el primer autor y
+     el año coinciden. Si en la búsqueda por título solo difiere el año, se consulta una
+     segunda fuente antes de marcarlo como error, porque a veces el error es de la fuente.
   4. Resultado: correcta / con metadatos incorrectos / no encontrada /
      no verificada por error / datos insuficientes.
 """
@@ -26,6 +29,7 @@ from evaluador.verificacion.comparador import (campos_distintos, coincidencia_ti
 # Alertas que acompañan al resultado, para que el módulo de reporte las destaque.
 DOI_DE_OTRA_OBRA = "doi_de_otra_obra"    # el DOI citado existe, pero es de otra obra
 DOI_NO_VERIFICADO = "doi_no_verificado"  # no se pudo comprobar el DOI por un error de conexión
+ANIO_SEGUN_OTRA_FUENTE = "anio_segun_otra_fuente"  # una fuente informa otro año; otra confirma el citado
 
 
 class Verificador:
@@ -82,6 +86,18 @@ class Verificador:
             error_en_titulo = len(errores) > errores_previos
             if mejor:
                 resultado = self._clasificar(ref, mejor, consultadas)
+                if resultado.campos_distintos == ["anio"] and "semantic_scholar" not in consultadas:
+                    # Solo difiere el año: puede ser un error de la fuente (OpenAlex registra
+                    # algunos informes con el año en que se cargaron a un repositorio). Si una
+                    # segunda fuente coincide en todo con la referencia, se acepta.
+                    otro = self._mejor_candidato(ref, consultar(
+                        "semantic_scholar", semantic_scholar.buscar_por_titulo, ref.titulo) or [])
+                    if otro and not campos_distintos(ref, otro):
+                        detalle = (f"{mejor.fuente} informa el año {mejor.anio}; {otro.fuente} "
+                                   f"confirma el año citado ({ref.anio}).")
+                        resultado = self._clasificar(ref, otro, consultadas)
+                        resultado.alertas.append(ANIO_SEGUN_OTRA_FUENTE)
+                        resultado.detalle = detalle
                 resultado.alertas = alertas + resultado.alertas
                 if ref.doi:
                     self._revisar_doi_citado(resultado, registro_doi, error_en_doi)
@@ -109,9 +125,13 @@ class Verificador:
                          ) -> RegistroBibliografico | None:
         if not candidatos:
             return None
-        mejor = max(candidatos, key=lambda c: similitud_titulo(ref.titulo, c.titulo))
-        if similitud_titulo(ref.titulo, mejor.titulo) >= config.UMBRAL_TITULO:
-            return mejor
+        completos = [c for c in candidatos
+                     if similitud_titulo(ref.titulo, c.titulo) >= config.UMBRAL_TITULO]
+        if completos:
+            # Varios registros con el título citado (duplicados de la misma obra, o una versión
+            # de congreso y otra de revista): se prefiere el que menos difiere de la referencia.
+            return min(completos, key=lambda c: (len(campos_distintos(ref, c)),
+                                                 -similitud_titulo(ref.titulo, c.titulo)))
         # Segunda opción: coincide solo el título principal (por ejemplo, se citó sin el
         # subtítulo). Se acepta únicamente si el primer autor y el año lo corroboran.
         parciales = [c for c in candidatos

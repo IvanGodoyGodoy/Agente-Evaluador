@@ -4,6 +4,12 @@ El PDF tests/datos/trabajo_ejemplo.pdf es este mismo documento convertido a PDF 
 procesador de texto, para probar la lectura de un PDF real con sangría francesa.
 Para regenerarlo: python tests/documentos.py tests/datos/trabajo_ejemplo.docx y luego
 convertirlo a PDF (por ejemplo, abriéndolo en Word y guardándolo como PDF).
+
+Al verificar sus referencias con verificar_cli:
+  - Borjalilu et al. (2019) tiene un título y coautores que no son los del artículo de su DOI
+    (10.5812/ijpbs.84726): debe salir «con metadatos incorrectos» (título).
+  - Martínez (2022) es inventada: debe salir «no encontrada».
+  - Las demás son reales; el informe de la OMS no tiene DOI y depende de la cobertura.
 """
 
 import sys

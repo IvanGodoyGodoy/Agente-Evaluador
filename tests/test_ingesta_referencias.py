@@ -62,6 +62,16 @@ def test_conserva_todos_los_autores_apa_incluido_el_ultimo():
     assert referencia.autores == ["Lee, R. A.", "Jung, M. E."]
 
 
+def test_conserva_las_particulas_en_minuscula_de_los_apellidos():
+    referencia, _ = descomponer("Domínguez, A., Saenz-de-Navarrete, J., de-Marcos, L., & van der "
+                                "Waal, M. (2013). Gamifying learning experiences. Computers & "
+                                "Education, 63, 380-392.")
+    assert referencia.autores == ["Domínguez, A.", "Saenz-de-Navarrete, J.", "de-Marcos, L.",
+                                  "van der Waal, M."]
+    referencia, _ = descomponer("van der Waal, M. (2019). Otro estudio sobre ansiedad. Revista, 3, 4.")
+    assert referencia.autores == ["van der Waal, M."]
+
+
 def test_una_referencia_sin_estilo_reconocible_conserva_lo_que_se_pueda():
     referencia, estilo = descomponer("Estudio sobre ansiedad en universitarios, informe 2020")
     assert estilo == "generico" and referencia.anio == 2020

@@ -43,6 +43,7 @@ Correr las pruebas (no usan internet):
 ```powershell
 pytest
 ```
+Entre ellas hay una prueba de extremo a extremo (`tests/test_extremo_a_extremo.py`): un trabajo ficticio en Word y PDF (`tests/datos/trabajo_prueba_gamificacion.docx`) con 18 referencias, entre ellas errores puestos a propósito (autores invertidos, año equivocado, DOI de otra obra, dos referencias inventadas y una incompleta). La prueba simula las fuentes con los metadatos reales de cada obra y comprueba que la verificación informe cada caso como corresponde. Con las APIs reales, el resultado fue el mismo.
 
 Leer un trabajo (Word, PDF o texto) y extraer su pregunta de investigación, sus referencias y la información de su búsqueda:
 ```powershell
@@ -221,7 +222,7 @@ Un PDF escaneado no tiene texto seleccionable: el comando lo avisa, y hay que pa
 0. Si la referencia no trae título ni DOI, queda como `datos insuficientes`.
 1. Si trae DOI, se consulta en CrossRef; si no está, en DataCite (DOI de repositorios y preprints, como arXiv o Zenodo) y, por último, en OpenAlex. Si el DOI lleva a otra obra (no coinciden ni el título ni el primer autor), se busca además el título citado y se agrega la alerta `doi_de_otra_obra`.
 2. Si no trae DOI, o el DOI no lleva a la obra citada, se busca por título en OpenAlex (10 candidatos) y, si no aparece, en Semantic Scholar. Un título citado sin su subtítulo se acepta solo si el primer autor y el año coinciden, y queda la alerta `titulo_parcial`.
-3. Se comparan título (similitud ≥ 90), primer autor (acepta apellidos compuestos y formato Vancouver), año y DOI. Si CrossRef informa las fechas en línea e impresa, solo se aceptan esos años; si la fuente informa un solo año, se tolera ±1 y queda la alerta `anio_aproximado`.
+3. Se comparan título (similitud ≥ 90), primer autor (acepta apellidos compuestos y formato Vancouver), año y DOI. Si CrossRef informa las fechas en línea e impresa, solo se aceptan esos años; si la fuente informa un solo año, se tolera ±1 y queda la alerta `anio_aproximado`. Si varios registros tienen el título citado (duplicados), se elige el que menos difiere de la referencia. Si en la búsqueda por título solo difiere el año, se consulta además Semantic Scholar: si coincide en todo, la referencia se acepta con la alerta `anio_segun_otra_fuente`, porque a veces el error es de la fuente (por ejemplo, OpenAlex registra el *World mental health report* de la OMS, de 2022, con el año 2026).
 4. Resultado: `correcta`, `con metadatos incorrectos` (indicando qué campos), `no encontrada`, `no verificada por error` o `datos insuficientes`, junto con las alertas que correspondan.
 
 Ningún paso usa un LLM (RNF-01). Los umbrales están en `evaluador/config.py` y se ajustarán con la prueba piloto.
