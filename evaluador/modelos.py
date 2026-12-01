@@ -110,3 +110,39 @@ class RevisionPublicada:
     doi_revision: str = ""
     titulo_revision: str = ""
     incluidos: list[EstudioIncluido] = field(default_factory=list)
+
+
+@dataclass
+class InformacionBusqueda:
+    """Lo que un trabajo informa sobre su proceso de búsqueda (RF-02). Es la base de la
+    lista de verificación PRISMA-S (RF-13)."""
+
+    texto: str = ""                   # párrafos de la sección de método o de búsqueda
+    seccion_encontrada: bool = False  # False si no hubo un título de método reconocible
+    bases_de_datos: list[str] = field(default_factory=list)
+    fechas: list[str] = field(default_factory=list)       # fechas o períodos mencionados
+    ecuaciones: list[str] = field(default_factory=list)   # frases con operadores booleanos
+    criterios_inclusion: bool = False
+    criterios_exclusion: bool = False
+    menciona_prisma: bool = False
+
+
+@dataclass
+class TrabajoIngresado:
+    """Resultado de la ingesta de un trabajo (RF-01 a RF-03)."""
+
+    archivo: str
+    formato: str                    # "docx", "pdf" o "texto"
+    pregunta: str = ""
+    pregunta_metodo: str = ""       # "reglas", "llm", "indicada" o "no encontrada"
+    pregunta_explicita: bool | None = None
+    pregunta_fragmento: str = ""
+    referencias: list[Referencia] = field(default_factory=list)
+    estilos: list[str] = field(default_factory=list)  # estilo reconocido de cada referencia
+    seccion_referencias: bool = False  # False si no hubo un título «Referencias»
+    busqueda: InformacionBusqueda = field(default_factory=InformacionBusqueda)
+    advertencias: list[str] = field(default_factory=list)
+    fecha_ingesta: str = ""
+
+    def a_dict(self) -> dict:
+        return asdict(self)

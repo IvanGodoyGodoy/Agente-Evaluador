@@ -8,7 +8,7 @@ Evaluador de trabajos basados en revisiones sistemáticas. Su arquitectura de tu
 |---|---|---|
 | Capa de servicios externos (caché, reintentos, registro) | `evaluador/servicios/` | Listo |
 | 2. Verificación de referencias | `evaluador/verificacion/` | Listo (con pruebas) |
-| 1. Ingesta | `evaluador/ingesta/` | Pendiente |
+| 1. Ingesta (Word, PDF y texto) | `evaluador/ingesta/` | Listo (con pruebas) |
 | 3. Búsqueda por palabras clave (C) | `evaluador/busqueda/` | Listo (con pruebas) |
 | 3. Búsqueda del agente ReAct (X) | `evaluador/busqueda/` | Listo (con pruebas); parámetros por calibrar en la prueba piloto |
 | Cliente del LLM (cualquier proveedor) | `evaluador/servicios/llm.py` | Listo (con pruebas) |
@@ -43,6 +43,12 @@ Correr las pruebas (no usan internet):
 ```powershell
 pytest
 ```
+
+Leer un trabajo (Word, PDF o texto) y extraer su pregunta de investigación, sus referencias y la información de su búsqueda:
+```powershell
+python -m evaluador.ingesta_cli trabajos/trabajo1.docx
+```
+Guarda los trabajos en la carpeta `trabajos/`, que está excluida del repositorio para que nunca se suban a GitHub (RNF-07). Al terminar, el comando muestra la instrucción para verificar las referencias extraídas con `verificar_cli`. Ver [Ingesta](#ingesta).
 
 Verificar las referencias de ejemplo contra las APIs reales:
 ```powershell
@@ -190,6 +196,25 @@ Cada ejecución tarda entre 5 y 10 minutos, sobre todo por el juicio de pertinen
 El LLM no decide si un estudio existe: todos los estudios provienen de las APIs (RNF-01). Si una fuente no responde una consulta, el agente sigue con lo demás y vuelve a intentarla al final del ciclo, después del juicio de pertinencia, cuando ya pasaron algunos minutos; solo si vuelve a fallar, la búsqueda queda incompleta. Si el LLM falla después de sus reintentos, el agente se detiene. El JSON de cada búsqueda guarda el razonamiento de cada ciclo, las consultas, el juicio y el motivo de cada estudio, el criterio de parada, el modelo, la semilla, los tokens y el costo (RNF-02, RNF-08).
 
 Las instrucciones que recibe el LLM están en `busqueda/instrucciones_agente.py` y los parámetros del agente (ciclos mínimos y máximos, consultas por ciclo, palabras por consulta, resultados por consulta, tamaño de lote, umbral de pertinencia) en `evaluador/config.py`. Ambos se ajustarán con la prueba piloto.
+
+## Ingesta
+
+La ingesta (RF-01 a RF-03) recibe un trabajo en Word (.docx), en PDF o en texto (.txt o .md, por ejemplo la respuesta copiada de una herramienta de IA) y extrae tres cosas:
+
+1. **Las referencias.** Busca la última sección titulada «Referencias», «Bibliografía», «References» u otro título equivalente; la primera aparición suele estar en el índice. La sección termina en los anexos. En Word, cada párrafo es una referencia; en PDF, la sangría francesa indica dónde empieza cada una, y un DOI cortado al final de una línea se vuelve a unir. Cada referencia se descompone en título, autores, año y DOI, y conserva su texto original (RF-03). Se reconocen los estilos APA, ISO 690 y Vancouver; si ninguno calza, se usa una descomposición genérica y el comando marca la referencia para revisarla. Si el documento no tiene un título de referencias, como suele pasar en las respuestas de herramientas de IA, se toman los párrafos que parecen referencias.
+2. **La pregunta de investigación.** Primero se busca con reglas: un párrafo que anuncia la pregunta de investigación y la formula como pregunta. Si no se encuentra, se puede indicar a mano con `--pregunta` o autorizar el LLM con `--usar-llm`.
+3. **La información de la búsqueda.** La sección de método o de estrategia de búsqueda, las bases de datos nombradas, las fechas o períodos, las ecuaciones de búsqueda (frases con AND, OR o NOT) y si se mencionan criterios de inclusión y exclusión y la declaración PRISMA. Es la base de la lista PRISMA-S (RF-13).
+
+Las referencias y la información de búsqueda se extraen solo con reglas, nunca con el LLM: un modelo de lenguaje podría «corregir» una referencia inventada antes de verificarla, y entonces la verificación ya no detectaría el problema (RNF-01).
+
+**Privacidad (RNF-07).** Sin `--usar-llm` no se envía nada al LLM. Con `--usar-llm`, y solo si las reglas no encuentran la pregunta, se envían a lo más cinco párrafos que anuncian la pregunta o el objetivo, después de quitarles correos, RUT, teléfonos y los nombres que siguen a «Autor:» o «Estudiante:». Nunca se envía el documento completo. Con trabajos de estudiantes, no conviene usar una capa gratuita que use los datos para entrenar, como la de Gemini: es mejor Ollama, que funciona en el propio computador, o indicar la pregunta a mano. Si el LLM dice haber copiado la pregunta del texto, se comprueba que de verdad esté ahí.
+
+Resultados, en `registros/ingesta/`, que no se sube al repositorio:
+
+- `<trabajo>_<fecha>.json`: todo lo extraído, con los avisos (referencias sin título ni DOI, pregunta no encontrada, etc.);
+- `<trabajo>_<fecha>_referencias.json`: las referencias en el formato de `ejemplos/referencias_ejemplo.json`, listas para `verificar_cli`.
+
+Un PDF escaneado no tiene texto seleccionable: el comando lo avisa, y hay que pasarlo antes por un programa de OCR.
 
 ## Cómo funciona la verificación
 

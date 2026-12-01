@@ -6,3 +6,4 @@ registros/*
 !registros/.gitkeep
 .pytest_cache/
 .vscode/
+trabajos/
