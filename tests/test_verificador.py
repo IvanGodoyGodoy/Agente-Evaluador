@@ -253,3 +253,14 @@ def test_si_ninguna_otra_fuente_confirma_el_anio_se_mantiene_el_error(crear_clie
                                 ("semanticscholar", 404, None)])
     r = Verificador(cliente).verificar(INFORME)
     assert r.estado == Estado.METADATOS_INCORRECTOS and r.campos_distintos == ["anio"]
+    # La evidencia dice qué informó cada fuente, para la revisión humana (RNF-08).
+    assert "semantic_scholar" in r.fuentes_consultadas
+    assert r.detalle.startswith("openalex informa el año 2026 y Semantic Scholar no tiene la obra.")
+
+
+def test_si_la_segunda_fuente_falla_el_detalle_lo_dice(crear_cliente):
+    cliente, _ = crear_cliente([("api.openalex.org/works ", 200, informe_openalex(2026)),
+                                ("semanticscholar", 503, None)])
+    r = Verificador(cliente).verificar(INFORME)
+    assert r.estado == Estado.METADATOS_INCORRECTOS and r.campos_distintos == ["anio"]
+    assert "no se pudo consultar Semantic Scholar" in r.detalle
