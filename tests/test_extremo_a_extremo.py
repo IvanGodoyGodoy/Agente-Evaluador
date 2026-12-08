@@ -1,4 +1,4 @@
-"""Prueba de extremo a extremo con errores sembrados: ingesta + verificación.
+"""Prueba de extremo a extremo con errores sembrados: ingesta, verificación y fiabilidad de la citación.
 
 Usa el trabajo ficticio de tests/trabajo_gamificacion.py (Word y PDF). Las fuentes se simulan
 con los metadatos reales de cada obra, comprobados en sus páginas (editorial, PubMed,
@@ -12,6 +12,7 @@ from pathlib import Path
 import pytest
 
 from evaluador.ingesta import ingresar_trabajo
+from evaluador.metricas.citacion import calcular_fiabilidad
 from evaluador.modelos import RegistroBibliografico
 from evaluador.servicios import crossref, datacite, openalex, semantic_scholar
 from evaluador.verificacion.verificador import Verificador
@@ -127,3 +128,17 @@ def test_la_verificacion_detecta_los_errores_sembrados(formato, fuentes_simulada
         r = verificador.verificar(ref)
         obtenido.append((r.estado.value, r.campos_distintos, r.alertas))
     assert obtenido == CLAVE
+
+
+def test_fiabilidad_de_la_citacion_del_trabajo(fuentes_simuladas):
+    trabajo = ingresar_trabajo(DATOS / "trabajo_prueba_gamificacion.docx")
+    verificador = Verificador(cliente=object())
+    m = calcular_fiabilidad([verificador.verificar(ref) for ref in trabajo.referencias])
+    # 18 referencias: la incompleta no entra en las tasas.
+    assert (m.total, m.verificadas, m.datos_insuficientes) == (18, 17, 1)
+    assert (m.correctas, m.metadatos_incorrectos, m.no_encontradas) == (12, 3, 2)
+    assert m.tasa_no_encontradas == pytest.approx(2 / 17)
+    assert m.tasa_metadatos_incorrectos == pytest.approx(3 / 17)
+    assert m.campos_distintos == {"autores": 1, "anio": 1, "doi": 1}
+    assert m.alertas == {"doi_de_otra_obra": 1, "titulo_parcial": 1}
+    assert m.por_revisar == [5, 6, 9, 13, 17, 18]

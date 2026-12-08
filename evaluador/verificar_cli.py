@@ -1,35 +1,52 @@
-"""Verifica una lista de referencias desde la línea de comandos.
+"""Verifica una lista de referencias y calcula la fiabilidad de la citación (RF-04 a RF-06, RF-12).
 
 Uso (con el entorno virtual activado):
     python -m evaluador.verificar_cli ejemplos/referencias_ejemplo.json
 
-Guarda los resultados en registros/resultados_verificacion.json.
+Acepta el archivo de referencias que guarda ingesta_cli. Guarda en
+registros/resultados_verificacion.json el resultado de cada referencia y la fiabilidad de
+la citación del trabajo: las tasas de referencias no encontradas y con metadatos
+incorrectos.
 """
 
+import argparse
 import json
 import sys
+from datetime import datetime
 from pathlib import Path
 
 from evaluador import config
+from evaluador.metricas.citacion import calcular_fiabilidad, describir
 from evaluador.modelos import Referencia
 from evaluador.verificacion.verificador import Verificador
 
 
-def main() -> None:
-    if len(sys.argv) != 2:
-        print("Uso: python -m evaluador.verificar_cli <archivo_referencias.json>")
-        sys.exit(1)
-
-    datos = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
+def leer_referencias(ruta: Path) -> list[Referencia]:
+    datos = json.loads(ruta.read_text(encoding="utf-8"))
     # Los campos que empiezan con "_" son notas y no se usan.
-    referencias = [Referencia(**{k: v for k, v in r.items() if not k.startswith("_")})
-                   for r in datos]
-    verificador = Verificador()
+    return [Referencia(**{k: v for k, v in r.items() if not k.startswith("_")}) for r in datos]
 
+
+def main(argumentos: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description="Verifica las referencias de un trabajo y "
+                                                 "calcula la fiabilidad de su citación")
+    parser.add_argument("archivo", help="JSON con las referencias, como el que guarda ingesta_cli")
+    args = parser.parse_args(argumentos)
+    ruta = Path(args.archivo)
+    try:
+        referencias = leer_referencias(ruta)
+    except FileNotFoundError:
+        print(f"No existe el archivo {ruta}")
+        return 1
+    except (json.JSONDecodeError, TypeError, AttributeError) as e:
+        print(f"El archivo {ruta} no tiene el formato de una lista de referencias: {e}")
+        return 1
+
+    verificador = Verificador()
     resultados = []
     for i, ref in enumerate(referencias, start=1):
         r = verificador.verificar(ref)
-        resultados.append(r.a_dict())
+        resultados.append(r)
         extra = f" (difiere: {', '.join(r.campos_distintos)})" if r.campos_distintos else ""
         print(f"[{i:02d}] {r.estado.value.upper():28s}{extra}")
         print(f"     {ref.texto_original[:90]}")
@@ -40,10 +57,20 @@ def main() -> None:
         if r.detalle:
             print(f"     {r.detalle}")
 
+    fiabilidad = calcular_fiabilidad(resultados)
+    print()
+    for linea in describir(fiabilidad):
+        print(linea)
+
     salida = config.CARPETA_REGISTROS / "resultados_verificacion.json"
-    salida.write_text(json.dumps(resultados, ensure_ascii=False, indent=2), encoding="utf-8")
+    salida.parent.mkdir(parents=True, exist_ok=True)
+    datos = {"archivo": str(ruta), "fecha": datetime.now().isoformat(timespec="seconds"),
+             "fiabilidad_citacion": fiabilidad.a_dict(),
+             "resultados": [r.a_dict() for r in resultados]}
+    salida.write_text(json.dumps(datos, ensure_ascii=False, indent=2), encoding="utf-8")
     print(f"\nResultados guardados en {salida}")
+    return 0
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())

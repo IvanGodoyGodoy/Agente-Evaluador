@@ -89,15 +89,29 @@ class Verificador:
                 if resultado.campos_distintos == ["anio"] and "semantic_scholar" not in consultadas:
                     # Solo difiere el año: puede ser un error de la fuente (OpenAlex registra
                     # algunos informes con el año en que se cargaron a un repositorio). Si una
-                    # segunda fuente coincide en todo con la referencia, se acepta.
+                    # segunda fuente coincide en todo con la referencia, se acepta; si no, el
+                    # detalle explica qué informó cada fuente, para la revisión humana.
+                    errores_previos = len(errores)
                     otro = self._mejor_candidato(ref, consultar(
                         "semantic_scholar", semantic_scholar.buscar_por_titulo, ref.titulo) or [])
+                    informa = f"{mejor.fuente} informa el año {mejor.anio}"
                     if otro and not campos_distintos(ref, otro):
-                        detalle = (f"{mejor.fuente} informa el año {mejor.anio}; {otro.fuente} "
-                                   f"confirma el año citado ({ref.anio}).")
                         resultado = self._clasificar(ref, otro, consultadas)
                         resultado.alertas.append(ANIO_SEGUN_OTRA_FUENTE)
-                        resultado.detalle = detalle
+                        resultado.detalle = (f"{informa}; {otro.fuente} confirma el año citado "
+                                             f"({ref.anio}).")
+                    else:
+                        resultado.fuentes_consultadas = list(consultadas)
+                        if len(errores) > errores_previos:
+                            segunda = f"no se pudo consultar Semantic Scholar ({errores[-1]})"
+                        elif otro:
+                            segunda = (f"en {otro.fuente} difiere: "
+                                       f"{', '.join(campos_distintos(ref, otro))}")
+                        else:
+                            segunda = "Semantic Scholar no tiene la obra"
+                        resultado.detalle = (f"{informa} y {segunda}. El año citado ({ref.anio}) "
+                                             "no se pudo confirmar en una segunda fuente; como el "
+                                             "error puede ser de la fuente, requiere revisión humana.")
                 resultado.alertas = alertas + resultado.alertas
                 if ref.doi:
                     self._revisar_doi_citado(resultado, registro_doi, error_en_doi)

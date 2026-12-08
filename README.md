@@ -13,7 +13,7 @@ Evaluador de trabajos basados en revisiones sistemáticas. Su arquitectura de tu
 | 3. Búsqueda del agente ReAct (X) | `evaluador/busqueda/` | Listo (con pruebas); parámetros por calibrar en la prueba piloto |
 | Cliente del LLM (cualquier proveedor) | `evaluador/servicios/llm.py` | Listo (con pruebas) |
 | 4. Métricas de desempeño (recall@k) | `evaluador/metricas/` | Listo (con pruebas) |
-| 5. Métricas éticas | `evaluador/metricas/` | Pendiente |
+| 5. Métricas éticas | `evaluador/metricas/` | En curso: fiabilidad de la citación (RF-12) lista, con pruebas. Faltan PRISMA-S (RF-13) y diversidad (RF-14) |
 | 6. Reporte | `evaluador/reporte/` | Pendiente |
 | Experimentación | `evaluador/experimentacion/` | En curso: recall@k de C y de X, con repeticiones. Faltan las pruebas estadísticas |
 
@@ -56,7 +56,7 @@ Verificar las referencias de ejemplo contra las APIs reales:
 python -m evaluador.verificar_cli ejemplos/referencias_ejemplo.json
 ```
 
-El archivo de ejemplo trae nueve casos con su resultado esperado (campo `_esperado`): una referencia correcta, una con el año equivocado, una sin DOI, una inventada, una inventada que usa el DOI de otro artículo, una con autores en formato Vancouver, una sin título ni DOI, una con DOI de arXiv y una citada sin el subtítulo. Los resultados quedan en `registros/resultados_verificacion.json` y cada consulta a las APIs en `registros/consultas.jsonl`.
+El archivo de ejemplo trae nueve casos con su resultado esperado (campo `_esperado`): una referencia correcta, una con el año equivocado, una sin DOI, una inventada, una inventada que usa el DOI de otro artículo, una con autores en formato Vancouver, una sin título ni DOI, una con DOI de arXiv y una citada sin el subtítulo. Al final, el comando muestra la fiabilidad de la citación del trabajo: las tasas de referencias no encontradas y con metadatos incorrectos (ver [Fiabilidad de la citación](#fiabilidad-de-la-citación-rf-12)). El resultado de cada referencia y la fiabilidad quedan en `registros/resultados_verificacion.json`, y cada consulta a las APIs en `registros/consultas.jsonl`.
 
 Ejecutar la búsqueda por palabras clave (C) para una pregunta de investigación:
 ```powershell
@@ -222,10 +222,21 @@ Un PDF escaneado no tiene texto seleccionable: el comando lo avisa, y hay que pa
 0. Si la referencia no trae título ni DOI, queda como `datos insuficientes`.
 1. Si trae DOI, se consulta en CrossRef; si no está, en DataCite (DOI de repositorios y preprints, como arXiv o Zenodo) y, por último, en OpenAlex. Si el DOI lleva a otra obra (no coinciden ni el título ni el primer autor), se busca además el título citado y se agrega la alerta `doi_de_otra_obra`.
 2. Si no trae DOI, o el DOI no lleva a la obra citada, se busca por título en OpenAlex (10 candidatos) y, si no aparece, en Semantic Scholar. Un título citado sin su subtítulo se acepta solo si el primer autor y el año coinciden, y queda la alerta `titulo_parcial`.
-3. Se comparan título (similitud ≥ 90), primer autor (acepta apellidos compuestos y formato Vancouver), año y DOI. Si CrossRef informa las fechas en línea e impresa, solo se aceptan esos años; si la fuente informa un solo año, se tolera ±1 y queda la alerta `anio_aproximado`. Si varios registros tienen el título citado (duplicados), se elige el que menos difiere de la referencia. Si en la búsqueda por título solo difiere el año, se consulta además Semantic Scholar: si coincide en todo, la referencia se acepta con la alerta `anio_segun_otra_fuente`, porque a veces el error es de la fuente (por ejemplo, OpenAlex registra el *World mental health report* de la OMS, de 2022, con el año 2026).
+3. Se comparan título (similitud ≥ 90), primer autor (acepta apellidos compuestos y formato Vancouver), año y DOI. Si CrossRef informa las fechas en línea e impresa, solo se aceptan esos años; si la fuente informa un solo año, se tolera ±1 y queda la alerta `anio_aproximado`. Si varios registros tienen el título citado (duplicados), se elige el que menos difiere de la referencia. Si en la búsqueda por título solo difiere el año, se consulta además Semantic Scholar: si coincide en todo, la referencia se acepta con la alerta `anio_segun_otra_fuente`, porque a veces el error es de la fuente (por ejemplo, OpenAlex registra el *World mental health report* de la OMS, de 2022, con el año 2026). Si no lo confirma, el año queda como dato incorrecto y el detalle explica qué informó cada fuente, para la revisión humana.
 4. Resultado: `correcta`, `con metadatos incorrectos` (indicando qué campos), `no encontrada`, `no verificada por error` o `datos insuficientes`, junto con las alertas que correspondan.
 
 Ningún paso usa un LLM (RNF-01). Los umbrales están en `evaluador/config.py` y se ajustarán con la prueba piloto.
+
+## Fiabilidad de la citación (RF-12)
+
+Con los resultados de la verificación, `evaluador/metricas/citacion.py` calcula dos tasas por trabajo:
+
+- **Tasa de referencias no encontradas** = no encontradas / verificadas.
+- **Tasa de referencias con metadatos incorrectos** = con metadatos incorrectos / verificadas.
+
+Las *verificadas* son las referencias con un resultado concluyente: correctas, con metadatos incorrectos o no encontradas. Las de `datos insuficientes` (sin título ni DOI) y las `no verificadas por error` se informan aparte y no entran en las tasas, porque de ellas no se puede afirmar si existen. Así, un error de conexión no cambia la tasa de un trabajo. La tasa de referencias no encontradas de cada trabajo es la que compara la PI3.
+
+Además se informan los campos que difieren en las referencias con metadatos incorrectos, las alertas de la verificación (por ejemplo, `doi_de_otra_obra`, frecuente en referencias fabricadas) y la lista de referencias que conviene revisar: todas las que no son correctas. En el trabajo de prueba de gamificación, por ejemplo, 2 de 17 referencias verificadas no se encuentran (11,8 %) y 3 de 17 tienen metadatos incorrectos (17,6 %); la referencia incompleta queda aparte.
 
 ## Flujo de trabajo
 
