@@ -75,8 +75,16 @@ def seccion_de_metodo(parrafos: list[Parrafo]) -> list[str]:
     return textos
 
 
-def extraer_busqueda(parrafos: list[Parrafo]) -> InformacionBusqueda:
-    """`parrafos` son los anteriores a la sección de referencias."""
+def texto_del_proceso(parrafos: list[Parrafo], anexos: list[Parrafo] = ()) -> str:
+    """Texto desde el primer título de método hasta el final, con los anexos y sin la lista
+    de referencias. Si no hay un título de método, se usa todo el trabajo."""
+    inicio = next((i for i, p in enumerate(parrafos)
+                   if p.titulo and TITULO_METODO.search(p.texto)), 0)
+    return "\n".join(p.texto for p in [*parrafos[inicio:], *anexos])
+
+
+def extraer_busqueda(parrafos: list[Parrafo], anexos: list[Parrafo] = ()) -> InformacionBusqueda:
+    """`parrafos` son los anteriores a la sección de referencias, y `anexos`, los posteriores."""
     textos = seccion_de_metodo(parrafos)
     encontrada = bool(textos)
     if not textos:
@@ -89,7 +97,8 @@ def extraer_busqueda(parrafos: list[Parrafo]) -> InformacionBusqueda:
     ecuaciones = list(dict.fromkeys(_frase(t, m.start()) for t in textos
                                     for m in OPERADOR.finditer(t)))
     return InformacionBusqueda(
-        texto=texto, seccion_encontrada=encontrada, bases_de_datos=bases, fechas=fechas,
+        texto=texto, texto_proceso=texto_del_proceso(parrafos, anexos),
+        seccion_encontrada=encontrada, bases_de_datos=bases, fechas=fechas,
         ecuaciones=ecuaciones, criterios_inclusion=bool(INCLUSION.search(texto)),
         criterios_exclusion=bool(EXCLUSION.search(texto)), menciona_prisma=bool(PRISMA.search(texto)))
 

@@ -1,10 +1,11 @@
-"""Ingesta de un trabajo desde la línea de comandos (RF-01 a RF-03).
+"""Ingesta de un trabajo y su lista PRISMA-S desde la línea de comandos (RF-01 a RF-03, RF-13).
 
 Uso (con el entorno virtual activado):
     python -m evaluador.ingesta_cli trabajo.docx [--pregunta "…"] [--usar-llm]
 
 Acepta Word (.docx), PDF y texto (.txt, .md). Guarda en registros/ingesta/:
-  - <trabajo>_<fecha>.json: la pregunta, las referencias y la información de búsqueda;
+  - <trabajo>_<fecha>.json: la pregunta, las referencias, la información de búsqueda y
+    la lista PRISMA-S, con la frase que respalda cada ítem informado;
   - <trabajo>_<fecha>_referencias.json: las referencias en el formato que lee
     verificar_cli, para verificarlas a continuación.
 
@@ -21,6 +22,7 @@ from pathlib import Path
 
 from evaluador import config
 from evaluador.ingesta import ErrorLectura, ingresar_trabajo, resumen_estilos
+from evaluador.metricas.prisma_s import describir, evaluar_prisma_s
 from evaluador.servicios.llm import ClienteLLM, ErrorConfiguracionLLM
 
 NOMBRE_FORMATO = {"docx": "Word", "pdf": "PDF", "texto": "texto"}
@@ -72,12 +74,17 @@ def main(argumentos: list[str] | None = None) -> int:
           f"PRISMA {'sí' if b.menciona_prisma else 'no'}")
     for aviso in trabajo.advertencias:
         print(f"Aviso: {aviso}")
+    prisma_s = evaluar_prisma_s(b)
+    print()
+    for linea in describir(prisma_s):
+        print(linea)
 
     carpeta = config.CARPETA_REGISTROS / "ingesta"
     carpeta.mkdir(parents=True, exist_ok=True)
     base = f"{Path(args.archivo).stem}_{datetime.now():%Y%m%d_%H%M%S}"
+    datos = {**trabajo.a_dict(), "transparencia_prisma_s": prisma_s.a_dict()}
     (carpeta / f"{base}.json").write_text(
-        json.dumps(trabajo.a_dict(), ensure_ascii=False, indent=2), encoding="utf-8")
+        json.dumps(datos, ensure_ascii=False, indent=2), encoding="utf-8")
     # Mismo formato que ejemplos/referencias_ejemplo.json; los campos con "_" son notas.
     para_verificar = [{"_numero": i, "_estilo": estilo, **vars(r)}
                       for i, (r, estilo) in enumerate(zip(refs, trabajo.estilos), start=1)]

@@ -194,6 +194,7 @@ def test_ingesta_cli_guarda_el_resultado_y_las_referencias_para_verificar(docx, 
     assert "Pregunta de investigación (encontrada con reglas)" in salida
     assert "Referencias: 6 (con DOI: 4, con título: 6, con año: 6). Estilos: APA 6" in salida
     assert "python -m evaluador.verificar_cli" in salida
+    assert "Transparencia de la búsqueda (PRISMA-S): 5 de 16 ítems informados (31,2 %)." in salida
     carpeta = tmp_path / "registros" / "ingesta"
     [referencias] = carpeta.glob("*_referencias.json")
     datos = json.loads(referencias.read_text("utf-8"))
@@ -201,7 +202,10 @@ def test_ingesta_cli_guarda_el_resultado_y_las_referencias_para_verificar(docx, 
     leidas = [Referencia(**{k: v for k, v in r.items() if not k.startswith("_")}) for r in datos]
     assert leidas[0].titulo == TITULOS[0] and datos[0]["_estilo"] == "apa"
     [resultado] = [p for p in carpeta.glob("*.json") if not p.name.endswith("_referencias.json")]
-    assert json.loads(resultado.read_text("utf-8"))["pregunta"] == PREGUNTA
+    guardado = json.loads(resultado.read_text("utf-8"))
+    assert guardado["pregunta"] == PREGUNTA
+    assert guardado["transparencia_prisma_s"]["informados"] == 5
+    assert len(guardado["transparencia_prisma_s"]["items"]) == 16
 
 
 def test_ingesta_cli_informa_si_no_puede_leer_el_archivo(tmp_path, capsys):

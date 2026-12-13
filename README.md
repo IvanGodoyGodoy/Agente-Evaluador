@@ -13,7 +13,7 @@ Evaluador de trabajos basados en revisiones sistemáticas. Su arquitectura de tu
 | 3. Búsqueda del agente ReAct (X) | `evaluador/busqueda/` | Listo (con pruebas); parámetros por calibrar en la prueba piloto |
 | Cliente del LLM (cualquier proveedor) | `evaluador/servicios/llm.py` | Listo (con pruebas) |
 | 4. Métricas de desempeño (recall@k) | `evaluador/metricas/` | Listo (con pruebas) |
-| 5. Métricas éticas | `evaluador/metricas/` | En curso: fiabilidad de la citación (RF-12) lista, con pruebas. Faltan PRISMA-S (RF-13) y diversidad (RF-14) |
+| 5. Métricas éticas | `evaluador/metricas/` | En curso: fiabilidad de la citación (RF-12) y transparencia según PRISMA-S (RF-13) listas, con pruebas. Falta la diversidad de las fuentes (RF-14) |
 | 6. Reporte | `evaluador/reporte/` | Pendiente |
 | Experimentación | `evaluador/experimentacion/` | En curso: recall@k de C y de X, con repeticiones. Faltan las pruebas estadísticas |
 
@@ -45,11 +45,11 @@ pytest
 ```
 Entre ellas hay una prueba de extremo a extremo (`tests/test_extremo_a_extremo.py`): un trabajo ficticio en Word y PDF (`tests/datos/trabajo_prueba_gamificacion.docx`) con 18 referencias, entre ellas errores puestos a propósito (autores invertidos, año equivocado, DOI de otra obra, dos referencias inventadas y una incompleta). La prueba simula las fuentes con los metadatos reales de cada obra y comprueba que la verificación informe cada caso como corresponde. Con las APIs reales, el resultado fue el mismo.
 
-Leer un trabajo (Word, PDF o texto) y extraer su pregunta de investigación, sus referencias y la información de su búsqueda:
+Leer un trabajo (Word, PDF o texto), extraer su pregunta de investigación, sus referencias y la información de su búsqueda, y revisar su transparencia según PRISMA-S:
 ```powershell
 python -m evaluador.ingesta_cli trabajos/trabajo1.docx
 ```
-Guarda los trabajos en la carpeta `trabajos/`, que está excluida del repositorio para que nunca se suban a GitHub (RNF-07). Al terminar, el comando muestra la instrucción para verificar las referencias extraídas con `verificar_cli`. Ver [Ingesta](#ingesta).
+Guarda los trabajos en la carpeta `trabajos/`, que está excluida del repositorio para que nunca se suban a GitHub (RNF-07). Al terminar, el comando muestra la lista PRISMA-S del trabajo y la instrucción para verificar las referencias extraídas con `verificar_cli`. Ver [Ingesta](#ingesta) y [Transparencia de la búsqueda](#transparencia-de-la-búsqueda-prisma-s-rf-13).
 
 Verificar las referencias de ejemplo contra las APIs reales:
 ```powershell
@@ -204,7 +204,7 @@ La ingesta (RF-01 a RF-03) recibe un trabajo en Word (.docx), en PDF o en texto 
 
 1. **Las referencias.** Busca la última sección titulada «Referencias», «Bibliografía», «References» u otro título equivalente; la primera aparición suele estar en el índice. La sección termina en los anexos. En Word, cada párrafo es una referencia; en PDF, la sangría francesa indica dónde empieza cada una, y un DOI cortado al final de una línea se vuelve a unir. Cada referencia se descompone en título, autores, año y DOI, y conserva su texto original (RF-03). Se reconocen los estilos APA, ISO 690 y Vancouver; si ninguno calza, se usa una descomposición genérica y el comando marca la referencia para revisarla. Si el documento no tiene un título de referencias, como suele pasar en las respuestas de herramientas de IA, se toman los párrafos que parecen referencias.
 2. **La pregunta de investigación.** Primero se busca con reglas: un párrafo que anuncia la pregunta de investigación y la formula como pregunta. Si no se encuentra, se puede indicar a mano con `--pregunta` o autorizar el LLM con `--usar-llm`.
-3. **La información de la búsqueda.** La sección de método o de estrategia de búsqueda, las bases de datos nombradas, las fechas o períodos, las ecuaciones de búsqueda (frases con AND, OR o NOT) y si se mencionan criterios de inclusión y exclusión y la declaración PRISMA. Es la base de la lista PRISMA-S (RF-13).
+3. **La información de la búsqueda.** La sección de método o de estrategia de búsqueda, las bases de datos nombradas, las fechas o períodos, las ecuaciones de búsqueda (frases con AND, OR o NOT) y si se mencionan criterios de inclusión y exclusión y la declaración PRISMA. Es la base de la lista PRISMA-S (RF-13), que revisa además los resultados y los anexos.
 
 Las referencias y la información de búsqueda se extraen solo con reglas, nunca con el LLM: un modelo de lenguaje podría «corregir» una referencia inventada antes de verificarla, y entonces la verificación ya no detectaría el problema (RNF-01).
 
@@ -212,7 +212,7 @@ Las referencias y la información de búsqueda se extraen solo con reglas, nunca
 
 Resultados, en `registros/ingesta/`, que no se sube al repositorio:
 
-- `<trabajo>_<fecha>.json`: todo lo extraído, con los avisos (referencias sin título ni DOI, pregunta no encontrada, etc.);
+- `<trabajo>_<fecha>.json`: todo lo extraído, con los avisos (referencias sin título ni DOI, pregunta no encontrada, etc.) y la lista PRISMA-S;
 - `<trabajo>_<fecha>_referencias.json`: las referencias en el formato de `ejemplos/referencias_ejemplo.json`, listas para `verificar_cli`.
 
 Un PDF escaneado no tiene texto seleccionable: el comando lo avisa, y hay que pasarlo antes por un programa de OCR.
@@ -237,6 +237,37 @@ Con los resultados de la verificación, `evaluador/metricas/citacion.py` calcula
 Las *verificadas* son las referencias con un resultado concluyente: correctas, con metadatos incorrectos o no encontradas. Las de `datos insuficientes` (sin título ni DOI) y las `no verificadas por error` se informan aparte y no entran en las tasas, porque de ellas no se puede afirmar si existen. Así, un error de conexión no cambia la tasa de un trabajo. La tasa de referencias no encontradas de cada trabajo es la que compara la PI3.
 
 Además se informan los campos que difieren en las referencias con metadatos incorrectos, las alertas de la verificación (por ejemplo, `doi_de_otra_obra`, frecuente en referencias fabricadas) y la lista de referencias que conviene revisar: todas las que no son correctas. En el trabajo de prueba de gamificación, por ejemplo, 2 de 17 referencias verificadas no se encuentran (11,8 %) y 3 de 17 tienen metadatos incorrectos (17,6 %); la referencia incompleta queda aparte.
+
+## Transparencia de la búsqueda (PRISMA-S, RF-13)
+
+`evaluador/metricas/prisma_s.py` revisa los 16 ítems de PRISMA-S (Rethlefsen et al., 2021) en el texto del trabajo, desde la sección de método hasta el final: resultados y anexos incluidos, sin la lista de referencias. Cada ítem queda como informado o no informado, con la frase del trabajo que lo respalda. El **indicador de transparencia** es la proporción de ítems informados.
+
+| Grupo | Ítem | Qué se busca en el texto |
+|---|---|---|
+| Fuentes de información y métodos | 1. Bases de datos | Nombres de bases de datos (Scopus, Web of Science, PubMed, SciELO, ERIC, Dialnet, etc.) |
+| | 2. Búsqueda simultánea en varias bases | Plataformas que reúnen varias bases: EBSCOhost, Ovid, ProQuest, BVS |
+| | 3. Registros de estudios | ClinicalTrials.gov, ICTRP u otros registros de ensayos (PROSPERO no cuenta: registra revisiones) |
+| | 4. Recursos en línea y búsqueda manual | Google Académico, literatura gris, sitios web, búsqueda manual, actas de congresos |
+| | 5. Búsqueda de citas | Listas de referencias de los estudios incluidos, bola de nieve, artículos que los citan |
+| | 6. Contacto con autores o expertos | Contacto con autores, expertos o fabricantes |
+| | 7. Otros métodos | Otros métodos o fuentes de búsqueda mencionados como tales |
+| Estrategias de búsqueda | 8. Estrategias de búsqueda completas | Ecuaciones con AND, OR o NOT, también en tablas y anexos |
+| | 9. Límites y restricciones | Años de publicación, idioma, «sin restricciones» |
+| | 10. Filtros de búsqueda | Filtros publicados o validados, no los límites de año o idioma |
+| | 11. Trabajo previo | Estrategia adaptada o tomada de otra revisión |
+| | 12. Actualizaciones | Búsqueda actualizada o repetida, alertas |
+| | 13. Fechas de las búsquedas | Una fecha concreta en una frase sobre la búsqueda |
+| Revisión por pares | 14. Revisión por pares de la búsqueda | Estrategia revisada por otra persona, guía PRESS |
+| Gestión de registros | 15. Total de registros | Cantidad de registros obtenidos, total o por base |
+| | 16. Eliminación de duplicados | Duplicados eliminados y el programa usado |
+
+Criterios:
+
+- Un ítem cuenta como informado si el trabajo lo menciona, aunque sea para decir que no se hizo («no se contactó a los autores»), porque PRISMA-S pide indicar si se hizo.
+- Si se informa de forma incompleta, cuenta como informado y la nota lo explica: por ejemplo, el total de registros sin el de cada base (ítem 15), menos ecuaciones que bases (ítem 8) o la eliminación de duplicados sin el programa usado (ítem 16).
+- Los ítems 2, 3, 11 y 12 solo corresponden a algunas revisiones. Como con reglas no se puede distinguir si a un trabajo no le corresponden o si no los informó, cuentan como no informados en todos los trabajos por igual.
+
+Son reglas sobre el texto, sin LLM: pueden fallar con redacciones poco comunes. Por eso la tesis contrasta el resultado con el de un revisor humano en una muestra de trabajos. En el trabajo de prueba de gamificación se informan 7 de 16 ítems (43,8 %) y en el de mindfulness, 5 de 16 (31,2 %).
 
 ## Flujo de trabajo
 
