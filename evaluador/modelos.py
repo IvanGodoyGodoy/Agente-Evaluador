@@ -118,6 +118,9 @@ class InformacionBusqueda:
     lista de verificación PRISMA-S (RF-13)."""
 
     texto: str = ""                   # párrafos de la sección de método o de búsqueda
+    # Desde el método hasta el final, con resultados y anexos y sin la lista de referencias:
+    # allí se informan también los registros obtenidos y, a veces, las estrategias completas.
+    texto_proceso: str = ""
     seccion_encontrada: bool = False  # False si no hubo un título de método reconocible
     bases_de_datos: list[str] = field(default_factory=list)
     fechas: list[str] = field(default_factory=list)       # fechas o períodos mencionados

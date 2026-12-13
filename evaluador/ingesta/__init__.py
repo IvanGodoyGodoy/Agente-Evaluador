@@ -28,6 +28,7 @@ def ingresar_trabajo(ruta: str | Path, llm: ModeloLenguaje | None = None,
     documento = leer_documento(ruta)
     seccion = encontrar_seccion(documento)
     antes = documento.parrafos[:seccion.inicio] if seccion else documento.parrafos
+    anexos = documento.parrafos[seccion.fin:] if seccion else []
     referencias = extraer_referencias(documento, seccion)
 
     if pregunta:
@@ -40,7 +41,7 @@ def ingresar_trabajo(ruta: str | Path, llm: ModeloLenguaje | None = None,
         pregunta_metodo=resultado.metodo, pregunta_explicita=resultado.explicita,
         pregunta_fragmento=resultado.fragmento,
         referencias=[r for r, _ in referencias], estilos=[e for _, e in referencias],
-        seccion_referencias=seccion is not None, busqueda=extraer_busqueda(antes),
+        seccion_referencias=seccion is not None, busqueda=extraer_busqueda(antes, anexos),
         fecha_ingesta=datetime.now(timezone.utc).isoformat())
 
     if seccion is None:
