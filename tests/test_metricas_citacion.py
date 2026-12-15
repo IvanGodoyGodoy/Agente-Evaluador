@@ -7,6 +7,7 @@ import pytest
 from evaluador import config, verificar_cli
 from evaluador.metricas.citacion import calcular_fiabilidad, describir, porcentaje
 from evaluador.modelos import Estado, Referencia, ResultadoVerificacion
+from evaluador.servicios import openalex
 
 
 def resultado(estado, campos=(), alertas=()):
@@ -76,7 +77,7 @@ def test_resumen_legible():
 class VerificadorSimulado:
     """Devuelve los resultados de TRABAJO en orden, sin consultar ninguna API."""
 
-    def __init__(self):
+    def __init__(self, cliente=None):
         self.pendientes = list(TRABAJO)
 
     def verificar(self, ref):
@@ -86,6 +87,8 @@ class VerificadorSimulado:
 def test_verificar_cli_muestra_y_guarda_la_fiabilidad(tmp_path, monkeypatch, capsys):
     monkeypatch.setattr(config, "CARPETA_REGISTROS", tmp_path / "registros")
     monkeypatch.setattr(verificar_cli, "Verificador", VerificadorSimulado)
+    monkeypatch.setattr(verificar_cli, "ClienteHTTP", lambda: None)
+    monkeypatch.setattr(openalex, "obtener_obra", lambda cliente, doi="", identificador="": None)
     archivo = tmp_path / "referencias.json"
     archivo.write_text(json.dumps([{"_numero": i, "texto_original": f"Ref {i}"}
                                    for i in range(1, 8)]), encoding="utf-8")

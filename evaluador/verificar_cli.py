@@ -1,12 +1,14 @@
-"""Verifica una lista de referencias y calcula la fiabilidad de la citación (RF-04 a RF-06, RF-12).
+"""Verifica una lista de referencias y calcula la fiabilidad de la citación y la diversidad
+de las fuentes (RF-04 a RF-06, RF-12, RF-14).
 
 Uso (con el entorno virtual activado):
     python -m evaluador.verificar_cli ejemplos/referencias_ejemplo.json
 
 Acepta el archivo de referencias que guarda ingesta_cli. Guarda en
-registros/resultados_verificacion.json el resultado de cada referencia y la fiabilidad de
-la citación del trabajo: las tasas de referencias no encontradas y con metadatos
-incorrectos.
+registros/resultados_verificacion.json el resultado de cada referencia, la fiabilidad de
+la citación del trabajo (las tasas de referencias no encontradas y con metadatos
+incorrectos) y la diversidad de sus fuentes según OpenAlex (idioma, acceso abierto y país
+de la institución del primer autor).
 """
 
 import argparse
@@ -16,8 +18,9 @@ from datetime import datetime
 from pathlib import Path
 
 from evaluador import config
-from evaluador.metricas.citacion import calcular_fiabilidad, describir
+from evaluador.metricas import citacion, diversidad
 from evaluador.modelos import Referencia
+from evaluador.servicios.cliente_http import ClienteHTTP
 from evaluador.verificacion.verificador import Verificador
 
 
@@ -29,7 +32,8 @@ def leer_referencias(ruta: Path) -> list[Referencia]:
 
 def main(argumentos: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Verifica las referencias de un trabajo y "
-                                                 "calcula la fiabilidad de su citación")
+                                                 "calcula la fiabilidad de su citación y la "
+                                                 "diversidad de sus fuentes")
     parser.add_argument("archivo", help="JSON con las referencias, como el que guarda ingesta_cli")
     args = parser.parse_args(argumentos)
     ruta = Path(args.archivo)
@@ -42,7 +46,8 @@ def main(argumentos: list[str] | None = None) -> int:
         print(f"El archivo {ruta} no tiene el formato de una lista de referencias: {e}")
         return 1
 
-    verificador = Verificador()
+    cliente = ClienteHTTP()
+    verificador = Verificador(cliente)
     resultados = []
     for i, ref in enumerate(referencias, start=1):
         r = verificador.verificar(ref)
@@ -57,15 +62,19 @@ def main(argumentos: list[str] | None = None) -> int:
         if r.detalle:
             print(f"     {r.detalle}")
 
-    fiabilidad = calcular_fiabilidad(resultados)
+    fiabilidad = citacion.calcular_fiabilidad(resultados)
     print()
-    for linea in describir(fiabilidad):
+    for linea in citacion.describir(fiabilidad):
+        print(linea)
+    fuentes = diversidad.calcular_diversidad(resultados, cliente)
+    print()
+    for linea in diversidad.describir(fuentes):
         print(linea)
 
     salida = config.CARPETA_REGISTROS / "resultados_verificacion.json"
     salida.parent.mkdir(parents=True, exist_ok=True)
     datos = {"archivo": str(ruta), "fecha": datetime.now().isoformat(timespec="seconds"),
-             "fiabilidad_citacion": fiabilidad.a_dict(),
+             "fiabilidad_citacion": fiabilidad.a_dict(), "diversidad_fuentes": fuentes.a_dict(),
              "resultados": [r.a_dict() for r in resultados]}
     salida.write_text(json.dumps(datos, ensure_ascii=False, indent=2), encoding="utf-8")
     print(f"\nResultados guardados en {salida}")

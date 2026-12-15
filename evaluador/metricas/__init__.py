@@ -5,7 +5,8 @@
   con metadatos incorrectos (RF-12).
 - prisma_s.py: transparencia de la búsqueda, con la lista de los 16 ítems de PRISMA-S y
   la proporción de ítems informados (RF-13).
+- diversidad.py: diversidad de las fuentes, con la proporción de referencias por idioma,
+  acceso abierto y país de la institución del primer autor según OpenAlex (RF-14).
 
-Pendientes: diversidad de las fuentes (RF-14) y precisión, recall y F1 de la detección
-(RF-17).
+Pendiente: precisión, recall y F1 de la detección (RF-17).
 """
