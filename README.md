@@ -13,7 +13,7 @@ Evaluador de trabajos basados en revisiones sistemáticas. Su arquitectura de tu
 | 3. Búsqueda del agente ReAct (X) | `evaluador/busqueda/` | Listo (con pruebas); parámetros por calibrar en la prueba piloto |
 | Cliente del LLM (cualquier proveedor) | `evaluador/servicios/llm.py` | Listo (con pruebas) |
 | 4. Métricas de desempeño (recall@k) | `evaluador/metricas/` | Listo (con pruebas) |
-| 5. Métricas éticas | `evaluador/metricas/` | En curso: fiabilidad de la citación (RF-12) y transparencia según PRISMA-S (RF-13) listas, con pruebas. Falta la diversidad de las fuentes (RF-14) |
+| 5. Métricas éticas | `evaluador/metricas/` | Listo (con pruebas): fiabilidad de la citación (RF-12), transparencia según PRISMA-S (RF-13) y diversidad de las fuentes (RF-14) |
 | 6. Reporte | `evaluador/reporte/` | Pendiente |
 | Experimentación | `evaluador/experimentacion/` | En curso: recall@k de C y de X, con repeticiones. Faltan las pruebas estadísticas |
 
@@ -56,7 +56,7 @@ Verificar las referencias de ejemplo contra las APIs reales:
 python -m evaluador.verificar_cli ejemplos/referencias_ejemplo.json
 ```
 
-El archivo de ejemplo trae nueve casos con su resultado esperado (campo `_esperado`): una referencia correcta, una con el año equivocado, una sin DOI, una inventada, una inventada que usa el DOI de otro artículo, una con autores en formato Vancouver, una sin título ni DOI, una con DOI de arXiv y una citada sin el subtítulo. Al final, el comando muestra la fiabilidad de la citación del trabajo: las tasas de referencias no encontradas y con metadatos incorrectos (ver [Fiabilidad de la citación](#fiabilidad-de-la-citación-rf-12)). El resultado de cada referencia y la fiabilidad quedan en `registros/resultados_verificacion.json`, y cada consulta a las APIs en `registros/consultas.jsonl`.
+El archivo de ejemplo trae nueve casos con su resultado esperado (campo `_esperado`): una referencia correcta, una con el año equivocado, una sin DOI, una inventada, una inventada que usa el DOI de otro artículo, una con autores en formato Vancouver, una sin título ni DOI, una con DOI de arXiv y una citada sin el subtítulo. Al final, el comando muestra la fiabilidad de la citación del trabajo, con las tasas de referencias no encontradas y con metadatos incorrectos (ver [Fiabilidad de la citación](#fiabilidad-de-la-citación-rf-12)), y la diversidad de sus fuentes según OpenAlex (ver [Diversidad de las fuentes](#diversidad-de-las-fuentes-rf-14)). El resultado de cada referencia, la fiabilidad y la diversidad quedan en `registros/resultados_verificacion.json`, y cada consulta a las APIs en `registros/consultas.jsonl`.
 
 Ejecutar la búsqueda por palabras clave (C) para una pregunta de investigación:
 ```powershell
@@ -268,6 +268,18 @@ Criterios:
 - Los ítems 2, 3, 11 y 12 solo corresponden a algunas revisiones. Como con reglas no se puede distinguir si a un trabajo no le corresponden o si no los informó, cuentan como no informados en todos los trabajos por igual.
 
 Son reglas sobre el texto, sin LLM: pueden fallar con redacciones poco comunes. Por eso la tesis contrasta el resultado con el de un revisor humano en una muestra de trabajos. En el trabajo de prueba de gamificación se informan 7 de 16 ítems (43,8 %) y en el de mindfulness, 5 de 16 (31,2 %).
+
+## Diversidad de las fuentes (RF-14)
+
+`evaluador/metricas/diversidad.py` calcula, con los metadatos de OpenAlex, la proporción de las referencias del trabajo según:
+
+- **Idioma** (`language` en OpenAlex): el del título y el resumen registrados, que OpenAlex detecta automáticamente. Un artículo en español con título en inglés puede quedar como inglés.
+- **Acceso abierto** (`open_access.is_oa`): si la obra se puede leer gratis. El resultado guarda también el tipo de acceso (`gold`, `green`, `hybrid`, `bronze`, `diamond` o `closed`).
+- **País de la institución del primer autor** (`authorships`, la autoría marcada como `first`).
+
+Se calcula sobre las referencias que la verificación encontró, con la obra encontrada: si la referencia citaba el DOI de otra obra, cuenta la obra citada. Para cada una se consulta OpenAlex por DOI o por su ID; estas consultas no consumen la cuota diaria y aprovechan la caché de la verificación. Cada proporción usa como denominador las referencias que tienen ese dato; las que no lo tienen se informan como «sin dato», y las que no tienen registro en OpenAlex, aparte.
+
+Los metadatos de OpenAlex tienen imprecisiones conocidas en afiliaciones e idiomas, así que estos indicadores son descriptivos. El detalle de cada referencia (ID de OpenAlex, idioma, acceso y país) queda en `diversidad_fuentes.por_referencia` dentro de `registros/resultados_verificacion.json`, para compararlo con un revisor humano.
 
 ## Flujo de trabajo
 
