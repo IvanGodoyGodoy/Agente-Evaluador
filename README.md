@@ -14,7 +14,7 @@ Evaluador de trabajos basados en revisiones sistemáticas. Su arquitectura de tu
 | Cliente del LLM (cualquier proveedor) | `evaluador/servicios/llm.py` | Listo (con pruebas) |
 | 4. Métricas de desempeño (recall@k) | `evaluador/metricas/` | Listo (con pruebas) |
 | 5. Métricas éticas | `evaluador/metricas/` | Listo (con pruebas): fiabilidad de la citación (RF-12), transparencia según PRISMA-S (RF-13) y diversidad de las fuentes (RF-14) |
-| 6. Reporte | `evaluador/reporte/` | Pendiente |
+| 6. Reporte | `evaluador/reporte/` | Listo (con pruebas): reporte JSON y página HTML, con `evaluar_cli` |
 | Experimentación | `evaluador/experimentacion/` | En curso: recall@k de C y de X, con repeticiones. Faltan las pruebas estadísticas |
 
 ## Instalación en Windows
@@ -44,6 +44,14 @@ Correr las pruebas (no usan internet):
 pytest
 ```
 Entre ellas hay una prueba de extremo a extremo (`tests/test_extremo_a_extremo.py`): un trabajo ficticio en Word y PDF (`tests/datos/trabajo_prueba_gamificacion.docx`) con 18 referencias, entre ellas errores puestos a propósito (autores invertidos, año equivocado, DOI de otra obra, dos referencias inventadas y una incompleta). La prueba simula las fuentes con los metadatos reales de cada obra y comprueba que la verificación informe cada caso como corresponde. Con las APIs reales, el resultado fue el mismo.
+
+**Evaluar un trabajo completo y generar su reporte** (es el comando principal):
+```powershell
+python -m evaluador.evaluar_cli trabajos/trabajo.docx --abrir
+```
+Hace en orden la ingesta, la lista PRISMA-S, la verificación de las referencias, la fiabilidad de la citación y la diversidad de las fuentes, y guarda el reporte en `registros/reportes/`. Con `--abrir` lo abre en el navegador. Acepta también `--pregunta "…"` y `--usar-llm`, como la ingesta. Ver [Reporte](#reporte-rf-15).
+
+Los pasos también se pueden ejecutar por separado, como se describe a continuación.
 
 Leer un trabajo (Word, PDF o texto), extraer su pregunta de investigación, sus referencias y la información de su búsqueda, y revisar su transparencia según PRISMA-S:
 ```powershell
@@ -280,6 +288,15 @@ Son reglas sobre el texto, sin LLM: pueden fallar con redacciones poco comunes. 
 Se calcula sobre las referencias que la verificación encontró, con la obra encontrada: si la referencia citaba el DOI de otra obra, cuenta la obra citada. Para cada una se consulta OpenAlex por DOI o por su ID; estas consultas no consumen la cuota diaria y aprovechan la caché de la verificación. Cada proporción usa como denominador las referencias que tienen ese dato; las que no lo tienen se informan como «sin dato», y las que no tienen registro en OpenAlex, aparte.
 
 Los metadatos de OpenAlex tienen imprecisiones conocidas en afiliaciones e idiomas, así que estos indicadores son descriptivos. El detalle de cada referencia (ID de OpenAlex, idioma, acceso y país) queda en `diversidad_fuentes.por_referencia` dentro de `registros/resultados_verificacion.json`, para compararlo con un revisor humano.
+
+## Reporte (RF-15)
+
+`evaluar_cli` guarda dos archivos por trabajo en `registros/reportes/`, con el nombre del trabajo y la fecha:
+
+- **`<trabajo>_<fecha>.html`**: la versión legible para el docente, pensada para leerse sin conocimientos técnicos (RNF-10). Se abre en el navegador y se puede imprimir o guardar como PDF. Tiene un resumen con los indicadores, las referencias que conviene revisar con la evidencia de cada una, la fiabilidad de la citación, la lista PRISMA-S con la frase que respalda cada ítem, la diversidad de las fuentes con el detalle por referencia y la lista completa de referencias.
+- **`<trabajo>_<fecha>.json`**: los mismos resultados, completos, para procesarlos después (por ejemplo, en los experimentos). La página HTML se genera solo a partir de este JSON.
+
+El reporte no emite un juicio final sobre el trabajo: entrega indicadores y la evidencia que los respalda, para que el docente revise los casos señalados y decida. Guarda solo el nombre del archivo evaluado, no su ruta, e indica si se usó un LLM y cuál (RNF-02) y cuánto tardó la evaluación, para medir el rendimiento en los experimentos (RNF-05). Como contiene la pregunta y las referencias del trabajo, queda en `registros/`, que no se sube al repositorio (RNF-07). La completitud de la búsqueda (RF-11) aparece como «no evaluada» hasta que se incorpore la búsqueda del agente.
 
 ## Flujo de trabajo
 
