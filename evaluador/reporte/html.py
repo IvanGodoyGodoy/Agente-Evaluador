@@ -9,6 +9,7 @@ o de las fuentes se escapa antes de insertarlo.
 from html import escape
 
 from evaluador.metricas.citacion import CAMPOS, porcentaje
+from evaluador.metricas.completitud import costo, estudios, fecha_en_palabras
 from evaluador.metricas.diversidad import IDIOMAS, PAISES
 from evaluador.metricas.prisma_s import SECCIONES
 
@@ -31,6 +32,11 @@ FUENTES = {"crossref": "CrossRef", "datacite": "DataCite", "openalex": "OpenAlex
            "semantic_scholar": "Semantic Scholar"}
 METODOS_PREGUNTA = {"reglas": "encontrada con reglas", "llm": "extraída con el LLM",
                     "indicada": "indicada a mano", "no encontrada": "no encontrada"}
+USOS_LLM = {"pregunta": "extraer la pregunta de investigación",
+            "busqueda_agente": "la búsqueda del agente (proponer consultas y juzgar la pertinencia "
+                               "de los estudios)"}
+CRITERIOS = {"doi": "mismo DOI", "titulo": "mismo título",
+             "titulo_parcial": "título sin subtítulo, con el mismo autor y año"}
 
 ESTILO = """
 :root { --texto:#1f2328; --suave:#59636e; --borde:#d1d9e0; --panel:#f6f8fa; --enlace:#0969da;
@@ -153,9 +159,18 @@ def _resumen(reporte: dict) -> str:
                  f"{t['informados']} de {t['total']} ítems informados"),
         _tarjeta("Acceso abierto de las fuentes", _tasa(d["proporcion_acceso_abierto"]),
                  f"{d['acceso_abierto']} de {d['con_acceso_conocido']} con dato"),
-        _tarjeta("Completitud de la búsqueda", "—", "No evaluada"),
+        _tarjeta_completitud(reporte["desempeno"].get("completitud")),
     ]
     return f'<section><h2>Resumen</h2><div class="tarjetas">{"".join(tarjetas)}</div></section>'
+
+
+def _tarjeta_completitud(c: dict | None) -> str:
+    if not c:
+        return _tarjeta("Completitud de la búsqueda", "—", "No evaluada")
+    if c["cobertura"] is None:
+        return _tarjeta("Completitud de la búsqueda", "—", "El agente no encontró estudios pertinentes")
+    return _tarjeta("Completitud de la búsqueda", porcentaje(c["cobertura"]),
+                    f"cita {c['citados']} de {estudios(c['considerados'])} del agente")
 
 
 def _senaladas(reporte: dict) -> str:
@@ -266,6 +281,99 @@ def _diversidad(reporte: dict) -> str:
     return "".join(partes) + "</section>"
 
 
+def _estudio(s: dict) -> str:
+    """Un estudio encontrado por el agente, con su DOI enlazado."""
+    partes = [f"«{e(s['titulo'])}»"]
+    if s.get("autores"):
+        partes.append(e(", ".join(s["autores"])))
+    if s.get("anio"):
+        partes.append(e(s["anio"]))
+    if s.get("doi"):
+        partes.append("DOI " + _enlace_doi(s["doi"]))
+    return ". ".join(partes) + "."
+
+
+def _condiciones(c: dict) -> list[str]:
+    f, p, b = c["fecha_limite"], c["periodo"], c["busqueda"]
+    if f["fecha"] and f["origen"] == "informada":
+        limite = (f"{e(fecha_en_palabras(f['fecha']))}, la fecha de búsqueda que informa el "
+                  f"trabajo («{e(f['evidencia'])}»)")
+    elif f["fecha"]:
+        limite = f"{e(fecha_en_palabras(f['fecha']))}, indicada al evaluar el trabajo"
+    else:
+        limite = "ninguna: el trabajo no informa la fecha de su búsqueda"
+    if p["desde"] or p["hasta"]:
+        rango = (f"{p['desde']} a {p['hasta']}" if p["desde"] and p["hasta"]
+                 else f"desde {p['desde']}" if p["desde"] else f"hasta {p['hasta']}")
+        periodo = f"{e(rango)}, según el trabajo («{e(p['evidencia'])}»)"
+    else:
+        periodo = "no se detectó en la sección de método: no se descarta ningún estudio por su año"
+    uso = b.get("uso_llm") or {}
+    tiempo = (f"; duración de la búsqueda: {duracion(b['duracion_segundos'])}"
+              if b.get("duracion_segundos") is not None else "")
+    return [
+        f"Fecha límite de publicación: {limite}.",
+        f"Período de publicación: {periodo}.",
+        f"Consultas del agente ({len(b['consultas'])}): {e('; '.join(b['consultas'])) or '—'}.",
+        f"Búsqueda: {b['ciclos']} ciclos; {b.get('estudios_juzgados') or 0} estudios juzgados, "
+        f"{b.get('estudios_pertinentes') or 0} pertinentes (puntaje {b.get('umbral_pertinencia') or 2} "
+        f"o más). Terminó por: {e(b['criterio_parada'])}.",
+        f"Modelo: {e(b.get('modelo') or '—')}; {uso.get('llamadas', 0)} llamadas al LLM; costo "
+        f"estimado {e(costo(uso))}{tiempo}.",
+    ]
+
+
+def _completitud(reporte: dict) -> str:
+    d = reporte["desempeno"]
+    c = d.get("completitud")
+    partes = ["<section><h2>Completitud de la búsqueda</h2>"]
+    if not c:
+        return partes[0] + f"<p>{e(d.get('nota'))}</p></section>"
+    partes.append(
+        "<p>El agente buscó estudios con la pregunta del trabajo en OpenAlex y Semantic Scholar, "
+        f"y un LLM juzgó su pertinencia por título y resumen. Los que juzgó pertinentes, entre sus "
+        f"{c['k']} primeros resultados, se comparan con las referencias del trabajo por DOI o "
+        "título, sin LLM. Es una estimación: depende de la búsqueda del agente y del juicio del "
+        "LLM, así que conviene revisar cada estudio señalado antes de concluir que falta en el "
+        "trabajo.</p>")
+    if c["cobertura"] is None:
+        partes.append(f"<p><strong>El agente no encontró estudios pertinentes</strong> entre sus "
+                      f"{c['k']} primeros resultados: la cobertura no se puede estimar.</p>")
+    else:
+        resto = ("ninguno queda como potencialmente omitido" if not c["omitidos"]
+                 else "el otro queda como potencialmente omitido" if c["omitidos"] == 1
+                 else f"los otros {c['omitidos']} quedan como potencialmente omitidos")
+        partes.append(f"<p><strong>El trabajo cita {c['citados']} de {estudios(c['considerados'])} "
+                      f"que encontró el agente ({porcentaje(c['cobertura'])})</strong>; {resto}.</p>")
+    if c["avisos"]:
+        partes.append('<div class="aviso"><ul class="datos">'
+                      + "".join(f"<li>{e(a)}</li>" for a in c["avisos"]) + "</ul></div>")
+    partes.append('<h3>Condiciones de la búsqueda</h3><ul class="datos">'
+                  + "".join(f"<li>{x}</li>" for x in _condiciones(c)) + "</ul>")
+    if c["estudios_omitidos"]:
+        filas = [f'<tr><td class="n">{s["posicion"]}</td><td class="cita">{_estudio(s)}</td>'
+                 f'<td class="n">{e(s["puntaje"])}</td><td class="evidencia">{e(s["motivo"])}</td></tr>'
+                 for s in c["estudios_omitidos"]]
+        partes.append(f"<h3>Estudios potencialmente omitidos ({c['omitidos']})</h3>"
+                      '<p class="nota">En el orden del agente: primero los de mayor puntaje '
+                      "(escala de 0 a 3). El motivo es la explicación breve que dio el LLM.</p>"
+                      + _tabla(["Pos.", "Estudio", "Puntaje", "Motivo del LLM"], filas))
+    if c["estudios_citados"]:
+        filas = [f'<tr><td class="cita">{_estudio(s)}</td><td class="n">{s["referencia"]}</td>'
+                 f'<td>{e(CRITERIOS.get(s["criterio"], s["criterio"]))}</td></tr>'
+                 for s in c["estudios_citados"]]
+        partes.append(f"<h3>Estudios pertinentes que el trabajo cita ({c['citados']})</h3>"
+                      + _tabla(["Estudio", "Referencia N.º", "Coincide por"], filas))
+    if c["estudios_fuera_de_periodo"]:
+        filas = [f'<tr><td class="n">{s["posicion"]}</td><td class="cita">{_estudio(s)}</td></tr>'
+                 for s in c["estudios_fuera_de_periodo"]]
+        partes.append(f"<h3>Fuera del período del trabajo ({c['fuera_de_periodo']})</h3>"
+                      '<p class="nota">Estudios pertinentes publicados fuera del período que '
+                      "declara el trabajo: no se cuentan en la cobertura.</p>"
+                      + _tabla(["Pos.", "Estudio"], filas))
+    return "".join(partes) + "</section>"
+
+
 def _todas(reporte: dict) -> str:
     filas = [f'<tr><td class="n">{f["numero"]}</td><td class="cita">{e(f["texto"])}</td>'
              f'<td>{_estado(f["estado"])}</td></tr>' for f in reporte["referencias"]]
@@ -286,7 +394,10 @@ def a_html(reporte: dict) -> str:
     metodo = METODOS_PREGUNTA.get(t["pregunta_metodo"], t["pregunta_metodo"])
     avisos = "".join(f"<li>{e(a)}</li>" for a in t["avisos"])
     llm = traza.get("llm")
-    uso_llm = (f"Pregunta extraída con el LLM {e(llm.get('modelo', ''))}." if llm
+    usos = traza.get("usos_llm", ["pregunta"] if llm else [])  # los reportes de la versión 1 no lo traen
+    uso_llm = (f"Se usó el LLM {e(llm.get('modelo', ''))} para "
+               f"{e(' y '.join(USOS_LLM.get(u, u) for u in usos))}. La verificación y las "
+               "métricas son reglas programadas, sin LLM." if llm and usos
                else "No se usó un LLM: la verificación y las métricas son reglas programadas.")
     fecha = reporte["generado"].replace("T", " ")
     tiempo = (f" Tiempo de procesamiento: {duracion(traza['duracion_segundos'])}."
@@ -315,7 +426,7 @@ evidencia que los respalda, para que el docente revise los casos señalados y to
 {_fiabilidad(reporte)}
 {_prisma(reporte)}
 {_diversidad(reporte)}
-<section><h2>Completitud de la búsqueda</h2><p>{e(reporte["desempeno"]["nota"])}</p></section>
+{_completitud(reporte)}
 {_todas(reporte)}
 <footer>
 <p>{uso_llm} Fuentes consultadas: {e(", ".join(FUENTES.get(f, f) for f in traza["fuentes_consultadas"]) or "ninguna")}.

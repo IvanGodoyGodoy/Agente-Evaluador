@@ -84,3 +84,8 @@ AGENTE_MAX_CANDIDATOS = 1000         # tope de estudios distintos a juzgar (acot
 AGENTE_LOTE_JUICIO = 20              # estudios por cada llamada de juicio de pertinencia
 AGENTE_UMBRAL_PERTINENCIA = 2        # puntaje mínimo (escala 0 a 3) para considerarlo pertinente
 AGENTE_MAX_CARACTERES_RESUMEN = 800  # el resumen se recorta para acotar los tokens
+
+# ---------------------------------------------------------------------- completitud (RF-11)
+# Se comparan con el trabajo los estudios pertinentes entre los k primeros resultados del
+# agente: el mismo k con que se valida su búsqueda en el experimento (recall@100).
+COMPLETITUD_K = 100
