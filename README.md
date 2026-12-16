@@ -12,7 +12,7 @@ Evaluador de trabajos basados en revisiones sistemáticas. Su arquitectura de tu
 | 3. Búsqueda por palabras clave (C) | `evaluador/busqueda/` | Listo (con pruebas) |
 | 3. Búsqueda del agente ReAct (X) | `evaluador/busqueda/` | Listo (con pruebas); parámetros por calibrar en la prueba piloto |
 | Cliente del LLM (cualquier proveedor) | `evaluador/servicios/llm.py` | Listo (con pruebas) |
-| 4. Métricas de desempeño (recall@k) | `evaluador/metricas/` | Listo (con pruebas) |
+| 4. Métricas de desempeño | `evaluador/metricas/` | Listo (con pruebas): recall@k (RF-10) y completitud de la búsqueda (RF-11) |
 | 5. Métricas éticas | `evaluador/metricas/` | Listo (con pruebas): fiabilidad de la citación (RF-12), transparencia según PRISMA-S (RF-13) y diversidad de las fuentes (RF-14) |
 | 6. Reporte | `evaluador/reporte/` | Listo (con pruebas): reporte JSON y página HTML, con `evaluar_cli` |
 | Experimentación | `evaluador/experimentacion/` | En curso: recall@k de C y de X, con repeticiones. Faltan las pruebas estadísticas |
@@ -50,6 +50,12 @@ Entre ellas hay una prueba de extremo a extremo (`tests/test_extremo_a_extremo.p
 python -m evaluador.evaluar_cli trabajos/trabajo.docx --abrir
 ```
 Hace en orden la ingesta, la lista PRISMA-S, la verificación de las referencias, la fiabilidad de la citación y la diversidad de las fuentes, y guarda el reporte en `registros/reportes/`. Con `--abrir` lo abre en el navegador. Acepta también `--pregunta "…"` y `--usar-llm`, como la ingesta. Ver [Reporte](#reporte-rf-15).
+
+Para estimar además la **completitud de la búsqueda**, se agrega `--completitud`. Usa el LLM configurado en el `.env` y tarda de 5 a 10 minutos más, lo que demore el agente:
+```powershell
+python -m evaluador.evaluar_cli trabajos/trabajo.docx --completitud --abrir
+```
+Si el trabajo no informa la fecha de su búsqueda, o se quiere usar otra, se indica con `--fecha-limite 2024-08-12`. Ver [Completitud de la búsqueda](#completitud-de-la-búsqueda-rf-11).
 
 Los pasos también se pueden ejecutar por separado, como se describe a continuación.
 
@@ -186,7 +192,7 @@ Antes de la prueba piloto se fija **un solo modelo** para todo el experimento (R
 
 Cada llamada al LLM queda en `registros/llm.jsonl`, con la fecha, el modelo, los parámetros, los mensajes enviados, la respuesta, los tokens y el costo estimado (RNF-02, RNF-06). La clave nunca se registra.
 
-**Privacidad (RNF-07).** El agente envía al LLM solo la pregunta de investigación y los títulos y resúmenes de estudios publicados, que son datos públicos. Los trabajos de estudiantes, en cambio, deben anonimizarse antes de enviar cualquier fragmento al LLM, y no conviene procesarlos con capas gratuitas que usan los datos para entrenar.
+**Privacidad (RNF-07).** El agente envía al LLM solo la pregunta de investigación y los títulos y resúmenes de estudios publicados, que son datos públicos. Con `evaluar_cli --completitud` ocurre lo mismo: del trabajo solo sale su pregunta, anonimizada, nunca sus referencias ni el resto del texto. Los trabajos de estudiantes, en cambio, deben anonimizarse antes de enviar cualquier fragmento al LLM, y no conviene procesarlos con capas gratuitas que usan los datos para entrenar.
 
 ## Cómo funciona la búsqueda del agente (X)
 
@@ -198,7 +204,7 @@ Es la búsqueda iterativa de la hipótesis (RF-07), basada en el ciclo ReAct de 
 
 El ciclo se repite hasta que se cumple un **criterio de parada**: el agente decide que la búsqueda ya cubre la pregunta, un ciclo no trae estudios pertinentes nuevos, se alcanzan 4 ciclos o se reúnen 1.000 estudios distintos (este tope acota el costo). Los dos primeros ciclos son obligatorios: el agente siempre reformula sus consultas al menos una vez, porque eso es lo que define a la búsqueda iterativa (X). Recién desde el tercer ciclo se le ofrece terminar.
 
-Al final, todos los estudios encontrados se ordenan por puntaje; a igual puntaje, va primero el que encontraron más consultas distintas y, luego, el que apareció antes. Los k primeros (100) son el resultado. Así ambas búsquedas entregan una lista de hasta k estudios y su recall@k es comparable; los estudios con puntaje 2 o 3 se marcan como pertinentes, que es lo que usará RF-11.
+Al final, todos los estudios encontrados se ordenan por puntaje; a igual puntaje, va primero el que encontraron más consultas distintas y, luego, el que apareció antes. Los k primeros (100) son el resultado. Así ambas búsquedas entregan una lista de hasta k estudios y su recall@k es comparable; los estudios con puntaje 2 o 3 se marcan como pertinentes, que es lo que usa la [completitud](#completitud-de-la-búsqueda-rf-11) (RF-11).
 
 Cada ejecución tarda entre 5 y 10 minutos, sobre todo por el juicio de pertinencia (unos 170 tokens de entrada y 35 de salida por estudio juzgado); el tiempo, los tokens y el costo de cada una quedan en `resumen.csv`.
 
@@ -234,6 +240,24 @@ Un PDF escaneado no tiene texto seleccionable: el comando lo avisa, y hay que pa
 4. Resultado: `correcta`, `con metadatos incorrectos` (indicando qué campos), `no encontrada`, `no verificada por error` o `datos insuficientes`, junto con las alertas que correspondan.
 
 Ningún paso usa un LLM (RNF-01). Los umbrales están en `evaluador/config.py` y se ajustarán con la prueba piloto.
+
+## Completitud de la búsqueda (RF-11)
+
+Estima qué tan completa fue la búsqueda del trabajo. Con `evaluar_cli --completitud`, el agente hace su propia búsqueda con la pregunta del trabajo y el LLM juzga la pertinencia de lo que encuentra (ver [Cómo funciona la búsqueda del agente](#cómo-funciona-la-búsqueda-del-agente-x)). Después, con reglas y sin LLM, los estudios que juzgó pertinentes (puntaje 2 o 3) entre sus 100 primeros resultados se comparan con las referencias del trabajo, igual que en el recall: mismo DOI o mismo título. Cada referencia se compara tal como se citó y tal como la encontró la verificación, así que cuenta aunque traiga un error, como el año. El DOI citado no se usa si la verificación mostró que es de otra obra.
+
+El resultado tiene dos partes:
+
+- **Cobertura:** la proporción de los estudios pertinentes del agente que el trabajo cita, por ejemplo «cita 9 de 40 (22,5 %)».
+- **Estudios potencialmente omitidos:** los pertinentes que el trabajo no cita, en el orden del agente, con el puntaje y el motivo que dio el LLM.
+
+Para no contar como omitidos estudios que el estudiante no podía encontrar o que dejó fuera por sus propios criterios:
+
+- **Fecha límite.** El agente solo considera estudios publicados hasta la fecha de búsqueda que informa el trabajo: la última fecha concreta que da al hablar de su búsqueda, igual que el ítem 13 de PRISMA-S. Si el trabajo no la informa, se puede indicar con `--fecha-limite AAAA-MM-DD`; si no se indica, el reporte lo advierte.
+- **Período de publicación.** Si la sección de método declara un período («entre 2013 y 2024», «desde 2015», «hasta diciembre de 2023», «los últimos cinco años»), los estudios pertinentes fuera de él no se cuentan: se listan aparte. Un estudio fuera del período que el trabajo sí cita cuenta como citado.
+
+Ambos se reconocen con reglas sobre el texto, y el reporte muestra la frase del trabajo de la que salieron.
+
+Es una estimación. Depende de la búsqueda del agente, que se valida en el experimento (PI1), y del juicio del LLM: un estudio señalado puede no ser pertinente, por eso la tesis revisa a mano una muestra de los omitidos. Para que esa validación sea válida, la completitud debe calcularse con el mismo modelo y los mismos parámetros del agente que se usen en el experimento. El agente toma 100 resultados (`COMPLETITUD_K` en `config.py`), el mismo k del recall@100.
 
 ## Fiabilidad de la citación (RF-12)
 
@@ -296,7 +320,7 @@ Los metadatos de OpenAlex tienen imprecisiones conocidas en afiliaciones e idiom
 - **`<trabajo>_<fecha>.html`**: la versión legible para el docente, pensada para leerse sin conocimientos técnicos (RNF-10). Se abre en el navegador y se puede imprimir o guardar como PDF. Tiene un resumen con los indicadores, las referencias que conviene revisar con la evidencia de cada una, la fiabilidad de la citación, la lista PRISMA-S con la frase que respalda cada ítem, la diversidad de las fuentes con el detalle por referencia y la lista completa de referencias.
 - **`<trabajo>_<fecha>.json`**: los mismos resultados, completos, para procesarlos después (por ejemplo, en los experimentos). La página HTML se genera solo a partir de este JSON.
 
-El reporte no emite un juicio final sobre el trabajo: entrega indicadores y la evidencia que los respalda, para que el docente revise los casos señalados y decida. Guarda solo el nombre del archivo evaluado, no su ruta, e indica si se usó un LLM y cuál (RNF-02) y cuánto tardó la evaluación, para medir el rendimiento en los experimentos (RNF-05). Como contiene la pregunta y las referencias del trabajo, queda en `registros/`, que no se sube al repositorio (RNF-07). La completitud de la búsqueda (RF-11) aparece como «no evaluada» hasta que se incorpore la búsqueda del agente.
+El reporte no emite un juicio final sobre el trabajo: entrega indicadores y la evidencia que los respalda, para que el docente revise los casos señalados y decida. Guarda solo el nombre del archivo evaluado, no su ruta, e indica si se usó un LLM y cuál (RNF-02) y cuánto tardó la evaluación, para medir el rendimiento en los experimentos (RNF-05). Como contiene la pregunta y las referencias del trabajo, queda en `registros/`, que no se sube al repositorio (RNF-07). La completitud de la búsqueda (RF-11) se incluye solo si se usa `--completitud`; si no, aparece como «no evaluada». En ese caso, el JSON guarda además la búsqueda completa del agente: sus consultas, el razonamiento de cada ciclo y el puntaje y el motivo de cada estudio juzgado.
 
 ## Flujo de trabajo
 

@@ -12,13 +12,16 @@ from pathlib import Path
 
 from evaluador import config
 from evaluador.metricas.citacion import FiabilidadCitacion
+from evaluador.metricas.completitud import EstimacionCompletitud
 from evaluador.metricas.diversidad import DiversidadFuentes
 from evaluador.metricas.prisma_s import TransparenciaPrismaS
-from evaluador.modelos import Estado, ResultadoVerificacion, TrabajoIngresado
+from evaluador.modelos import Estado, ResultadoBusqueda, ResultadoVerificacion, TrabajoIngresado
 
-ESQUEMA = "reporte-evaluador/1"  # cambia si cambia la estructura del JSON
-NOTA_COMPLETITUD = ("No evaluada en esta ejecución: requiere la búsqueda del agente con la "
-                    "pregunta del trabajo (RF-11).")
+ESQUEMA = "reporte-evaluador/2"  # cambia si cambia la estructura del JSON
+NOTA_COMPLETITUD = ("No evaluada en esta ejecución. Se estima con la opción --completitud, que "
+                    "ejecuta la búsqueda del agente con la pregunta del trabajo (RF-11).")
+NOTA_SIN_PREGUNTA = ("No se pudo estimar: el trabajo no tiene una pregunta de investigación "
+                     "identificada. Se puede indicar con --pregunta.")
 
 
 def _ficha(numero: int, r: ResultadoVerificacion, estilo: str) -> dict:
@@ -38,13 +41,19 @@ def _ficha(numero: int, r: ResultadoVerificacion, estilo: str) -> dict:
 def construir_reporte(trabajo: TrabajoIngresado, resultados: list[ResultadoVerificacion],
                       fiabilidad: FiabilidadCitacion, transparencia: TransparenciaPrismaS,
                       diversidad: DiversidadFuentes, llm: dict | None = None,
-                      duracion: float | None = None) -> dict:
+                      duracion: float | None = None,
+                      completitud: EstimacionCompletitud | None = None,
+                      busqueda_agente: ResultadoBusqueda | None = None,
+                      nota_completitud: str = NOTA_COMPLETITUD) -> dict:
     """Reporte de un trabajo. `resultados` va en el orden de trabajo.referencias; `llm` es la
-    descripción del modelo usado para la pregunta, si se usó (RNF-02), y `duracion`, los
-    segundos que tomó la evaluación (RNF-05)."""
+    descripción del modelo, si se usó (RNF-02), y `duracion`, los segundos que tomó la
+    evaluación (RNF-05). La completitud, si se estimó, va con la búsqueda completa del
+    agente, que deja constancia de sus consultas y de cada juicio de pertinencia (RNF-08)."""
     estilos = trabajo.estilos or [""] * len(resultados)
     referencias = [_ficha(n, r, e) for n, (r, e) in enumerate(zip(resultados, estilos), start=1)]
     b = trabajo.busqueda
+    usos_llm = ((["pregunta"] if trabajo.pregunta_metodo == "llm" else [])
+                + (["busqueda_agente"] if busqueda_agente is not None else []))
     return {
         "esquema": ESQUEMA,
         "generado": datetime.now().isoformat(timespec="seconds"),
@@ -60,7 +69,11 @@ def construir_reporte(trabajo: TrabajoIngresado, resultados: list[ResultadoVerif
                                    "criterios_exclusion": bool(b.criterios_exclusion),
                                    "menciona_prisma": b.menciona_prisma},
         },
-        "desempeno": {"completitud": None, "nota": NOTA_COMPLETITUD},
+        "desempeno": {
+            "completitud": completitud.a_dict() if completitud else None,
+            "nota": None if completitud else nota_completitud,
+            "busqueda_agente": busqueda_agente.a_dict() if busqueda_agente else None,
+        },
         "etica": {"fiabilidad_citacion": fiabilidad.a_dict(),
                   "transparencia_prisma_s": transparencia.a_dict(),
                   "diversidad_fuentes": diversidad.a_dict()},
@@ -71,7 +84,8 @@ def construir_reporte(trabajo: TrabajoIngresado, resultados: list[ResultadoVerif
             "umbral_titulo": config.UMBRAL_TITULO, "tolerancia_anio": config.TOLERANCIA_ANIO,
             "palabras_minimas_titulo_principal": config.PALABRAS_MINIMAS_TITULO_PRINCIPAL,
             "fuentes_consultadas": sorted({f for r in resultados for f in r.fuentes_consultadas}),
-            "llm": llm,
+            "llm": llm if usos_llm else None,
+            "usos_llm": usos_llm,  # "pregunta" y "busqueda_agente"
             "duracion_segundos": round(duracion, 1) if duracion is not None else None,
         },
     }

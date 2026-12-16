@@ -1,10 +1,13 @@
-"""Módulo 4: métricas de desempeño de la búsqueda (RF-10 y RF-11).
+"""Módulo 4: métricas de desempeño de la búsqueda (RF-10).
 
 - recall@k: proporción de los estudios de referencia que aparecen entre los k primeros
   resultados de una búsqueda. En el experimento, los estudios de referencia son los
   incluidos en una revisión publicada.
-- Estudios no incluidos: resultados que no están entre los de referencia. En el modo de
-  evaluación, son los estudios que el trabajo revisado podría haber omitido.
+- Estudios no incluidos: resultados que no están entre los de referencia, por ejemplo para
+  revisar a mano los estudios pertinentes que una revisión publicada pudo omitir.
+
+La completitud de un trabajo (RF-11) está en completitud.py y usa esta misma regla de
+coincidencia.
 
 Un resultado corresponde a un estudio de referencia si tienen el mismo DOI o si sus
 títulos coinciden, con las mismas reglas de la verificación (sin LLM).
@@ -116,7 +119,7 @@ def calcular_recall(registros: list[RegistroBibliografico], estudios: list[Estud
 def estudios_no_incluidos(registros: list[RegistroBibliografico],
                           estudios: list[EstudioIncluido],
                           k: int) -> list[tuple[int, RegistroBibliografico]]:
-    """Resultados (posición, registro) que no corresponden a ningún estudio de referencia (RF-11)."""
+    """Resultados (posición, registro) que no corresponden a ningún estudio de referencia."""
     usadas = {c.posicion for c in emparejar(registros, estudios, k)}
     return [(posicion, registro) for posicion, registro in enumerate(registros[:k], start=1)
             if posicion not in usadas]
