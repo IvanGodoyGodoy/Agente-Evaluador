@@ -1,9 +1,11 @@
 """Módulo 4: completitud de la búsqueda de un trabajo (RF-11).
 
 El agente busca estudios con la pregunta del trabajo y un LLM juzga su pertinencia (RF-07).
-Aquí, con reglas y sin LLM, los estudios que juzgó pertinentes entre sus k primeros
-resultados se comparan con las referencias del trabajo, con las mismas reglas del recall
-(mismo DOI o mismo título: desempeno.coincidencia). El resultado es una estimación:
+Aquí, con reglas y sin LLM, todos los estudios que juzgó pertinentes se comparan con las
+referencias del trabajo, con las mismas reglas del recall (mismo DOI o mismo título:
+desempeno.coincidencia). No se cortan en los k primeros de su orden: con una pregunta amplia
+el agente juzga pertinentes cientos de estudios, y entre los de un mismo puntaje el orden no
+indica cuál es más pertinente. El resultado es una estimación:
 
 - cobertura: la proporción de esos estudios pertinentes que el trabajo cita;
 - estudios potencialmente omitidos: los pertinentes que no cita, con el puntaje y el motivo
@@ -24,15 +26,17 @@ con sus propios criterios:
 
 import calendar
 import re
+from collections import Counter
 from dataclasses import asdict, dataclass, field
 from datetime import date
 
+from evaluador.busqueda.agente import PARADA_CANDIDATOS
 from evaluador.ingesta.busqueda_reportada import MESES
 from evaluador.metricas.citacion import porcentaje
 from evaluador.metricas.desempeno import POR_DOI, POR_TITULO, POR_TITULO_PARCIAL, coincidencia
 from evaluador.metricas.prisma_s import CONTEXTO_BUSQUEDA, FECHA_CONCRETA, frase
-from evaluador.modelos import (Estado, EstudioIncluido, InformacionBusqueda, ResultadoBusqueda,
-                               ResultadoVerificacion)
+from evaluador.modelos import (Estado, EstudioIncluido, InformacionBusqueda,
+                               RegistroBibliografico, ResultadoBusqueda, ResultadoVerificacion)
 
 NUMERO_MES = {"enero": 1, "febrero": 2, "marzo": 3, "abril": 4, "mayo": 5, "junio": 6,
               "julio": 7, "agosto": 8, "septiembre": 9, "setiembre": 9, "octubre": 10,
@@ -183,15 +187,14 @@ def periodo_declarado(busqueda: InformacionBusqueda, anio_busqueda: int | None =
 # ---------------------------------------------------------------------- estimación
 @dataclass
 class EstudioPertinente:
-    """Un estudio que el agente juzgó pertinente, entre sus k primeros resultados."""
+    """Un estudio que el agente juzgó pertinente."""
 
-    posicion: int            # en el resultado del agente (1 = primero)
+    posicion: int            # en el orden completo del agente (1 = primero)
     titulo: str
-    autores: list[str]
+    primer_autor: str
     anio: int | None
     doi: str
     fuente: str
-    identificador: str
     puntaje: int | None      # juicio del LLM, de 0 a 3
     motivo: str              # explicación breve del LLM
     referencia: int | None = None  # N.º de la referencia del trabajo que lo cita
@@ -201,7 +204,6 @@ class EstudioPertinente:
 @dataclass
 class EstimacionCompletitud:
     pregunta: str
-    k: int
     fecha_limite: FechaLimite
     periodo: Periodo
     citados: list[EstudioPertinente] = field(default_factory=list)
@@ -221,12 +223,26 @@ class EstimacionCompletitud:
         """None si el agente no encontró estudios pertinentes (no se puede estimar)."""
         return len(self.citados) / self.considerados if self.considerados else None
 
+    @property
+    def pertinentes(self) -> int:
+        return self.considerados + len(self.fuera_de_periodo)
+
+    def por_puntaje(self, estudios: list[EstudioPertinente] | None = None) -> dict[int, int]:
+        """{3: n, 2: m}: cuántos estudios hay con cada puntaje (todos los pertinentes si no se
+        indica una lista), de mayor a menor."""
+        if estudios is None:
+            estudios = self.citados + self.omitidos + self.fuera_de_periodo
+        conteo = Counter(s.puntaje for s in estudios)
+        return {p: conteo[p] for p in sorted(conteo, key=lambda p: -(p or 0))}
+
     def a_dict(self) -> dict:
         return {
             "cobertura": self.cobertura, "considerados": self.considerados,
             "citados": len(self.citados), "omitidos": len(self.omitidos),
-            "fuera_de_periodo": len(self.fuera_de_periodo),
-            "pregunta": self.pregunta, "k": self.k,
+            "fuera_de_periodo": len(self.fuera_de_periodo), "pertinentes": self.pertinentes,
+            "pertinentes_por_puntaje": {str(p): n for p, n in self.por_puntaje().items()},
+            "omitidos_por_puntaje": {str(p): n for p, n in self.por_puntaje(self.omitidos).items()},
+            "pregunta": self.pregunta,
             "fecha_limite": asdict(self.fecha_limite), "periodo": asdict(self.periodo),
             "busqueda_completa": self.busqueda_completa, "avisos": self.avisos,
             "busqueda": self.busqueda,
@@ -255,6 +271,14 @@ def _versiones(numero: int, resultado: ResultadoVerificacion) -> list[tuple[int,
     return versiones
 
 
+def _registro(candidato: dict) -> RegistroBibliografico:
+    """Un estudio del detalle del agente, con los datos que usa la coincidencia (como en
+    experimentacion.recall, que también ubica estudios después del puesto k)."""
+    return RegistroBibliografico(candidato.get("fuente", ""), candidato.get("titulo", ""),
+                                 [candidato["primer_autor"]] if candidato.get("primer_autor") else [],
+                                 candidato.get("anio"), doi=candidato.get("doi") or "")
+
+
 def _resumen_busqueda(b: ResultadoBusqueda) -> dict:
     d = b.detalle
     return {
@@ -264,6 +288,7 @@ def _resumen_busqueda(b: ResultadoBusqueda) -> dict:
         "estudios_juzgados": d.get("total_juzgados"),
         "estudios_pertinentes": d.get("total_pertinentes"),
         "umbral_pertinencia": d.get("parametros", {}).get("umbral_pertinencia"),
+        "tope_candidatos": d.get("parametros", {}).get("max_candidatos"),
         "modelo": (d.get("llm") or {}).get("modelo", ""),
         "modelos_respuesta": d.get("modelos_respuesta", []), "semilla": d.get("semilla"),
         "uso_llm": d.get("uso_llm", {}), "duracion_segundos": d.get("duracion_seg"),
@@ -273,25 +298,25 @@ def _resumen_busqueda(b: ResultadoBusqueda) -> dict:
 
 def estimar_completitud(busqueda: ResultadoBusqueda, resultados: list[ResultadoVerificacion],
                         limite: FechaLimite, periodo: Periodo) -> EstimacionCompletitud:
-    """Compara los estudios pertinentes entre los k primeros resultados del agente con las
-    referencias del trabajo. `resultados` es la verificación de sus referencias, en orden."""
+    """Compara todos los estudios que el agente juzgó pertinentes con las referencias del
+    trabajo. `resultados` es la verificación de sus referencias, en orden."""
     candidatos = busqueda.detalle.get("candidatos")
     if busqueda.metodo != "agente" or candidatos is None:
         raise ValueError("La completitud se estima con la búsqueda del agente, que juzga la "
                          "pertinencia de los estudios.")
     versiones = [v for n, r in enumerate(resultados, start=1) for v in _versiones(n, r)]
-    c = EstimacionCompletitud(pregunta=busqueda.pregunta, k=busqueda.k, fecha_limite=limite,
-                              periodo=periodo, busqueda_completa=busqueda.completa,
+    c = EstimacionCompletitud(pregunta=busqueda.pregunta, fecha_limite=limite, periodo=periodo,
+                              busqueda_completa=busqueda.completa,
                               busqueda=_resumen_busqueda(busqueda))
-    for registro, candidato in zip(busqueda.registros, candidatos):
-        if candidato["titulo"] != registro.titulo:
-            raise ValueError("El detalle de la búsqueda no corresponde a sus resultados.")
+    # El detalle trae todos los estudios en el orden del agente: primero los de mayor puntaje.
+    for candidato in candidatos:
         if not candidato.get("pertinente"):
             continue
+        registro = _registro(candidato)
         estudio = EstudioPertinente(
-            posicion=candidato["posicion"], titulo=registro.titulo, autores=registro.autores[:3],
-            anio=registro.anio, doi=registro.doi, fuente=registro.fuente,
-            identificador=registro.identificador, puntaje=candidato.get("puntaje"),
+            posicion=candidato["posicion"], titulo=registro.titulo,
+            primer_autor=candidato.get("primer_autor") or "", anio=registro.anio,
+            doi=registro.doi, fuente=registro.fuente, puntaje=candidato.get("puntaje"),
             motivo=candidato.get("motivo", ""))
         for numero, version in versiones:
             criterio = coincidencia(version, registro)
@@ -309,6 +334,11 @@ def estimar_completitud(busqueda: ResultadoBusqueda, resultados: list[ResultadoV
         c.avisos.append("El trabajo no informa la fecha de su búsqueda y no se indicó una al "
                         "evaluarlo: entre los omitidos puede haber estudios publicados después "
                         "del trabajo.")
+    if busqueda.detalle.get("criterio_parada") == PARADA_CANDIDATOS:
+        tope = c.busqueda.get("tope_candidatos")
+        c.avisos.append(f"El agente se detuvo al llegar a su tope de {tope or 'estudios'} "
+                        "estudios revisados: puede haber estudios pertinentes que no alcanzó a "
+                        "juzgar, así que la cobertura real podría ser menor.")
     if not busqueda.completa:
         c.avisos.append("La búsqueda del agente quedó incompleta (" + "; ".join(busqueda.errores[:2])
                         + "): pueden faltar estudios pertinentes. Conviene volver a evaluar el "
@@ -322,6 +352,12 @@ def estudios(n: int, adjetivo: str = "pertinente") -> str:
     return f"{n} estudio {adjetivo}" if n == 1 else f"{n} estudios {adjetivo}s"
 
 
+def puntajes(conteo: dict[int, int]) -> str:
+    """{3: 312, 2: 234} -> '312 con puntaje 3 y 234 con puntaje 2'."""
+    partes = [f"{n} con puntaje {p}" for p, n in conteo.items()]
+    return " y ".join(partes) if len(partes) < 3 else ", ".join(partes[:-1]) + " y " + partes[-1]
+
+
 def costo(uso: dict) -> str:
     valor = (uso or {}).get("costo_usd")
     return "no calculado" if valor is None else f"US$ {valor:.4f}".replace(".", ",")
@@ -332,12 +368,13 @@ def describir(c: EstimacionCompletitud | None, mostrar: int = 5) -> list[str]:
     if c is None:
         return ["Completitud de la búsqueda: no evaluada (se estima con --completitud)."]
     if c.cobertura is None:
-        lineas = [f"Completitud de la búsqueda: el agente no encontró estudios pertinentes entre "
-                  f"sus {c.k} primeros resultados; no se puede estimar."]
+        lineas = ["Completitud de la búsqueda: el agente no encontró estudios pertinentes; no se "
+                  "puede estimar."]
     else:
         lineas = [f"Completitud de la búsqueda: el trabajo cita {len(c.citados)} de "
                   f"{estudios(c.considerados)} que encontró el agente "
                   f"({porcentaje(c.cobertura)}).",
+                  "  Pertinentes según el LLM: " + puntajes(c.por_puntaje()) + ".",
                   f"  Potencialmente omitidos: {len(c.omitidos)}"
                   + (". Los de mayor puntaje:" if c.omitidos else ".")]
         for s in c.omitidos[:mostrar]:

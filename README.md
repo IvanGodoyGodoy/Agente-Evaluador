@@ -243,12 +243,12 @@ Ningún paso usa un LLM (RNF-01). Los umbrales están en `evaluador/config.py` y
 
 ## Completitud de la búsqueda (RF-11)
 
-Estima qué tan completa fue la búsqueda del trabajo. Con `evaluar_cli --completitud`, el agente hace su propia búsqueda con la pregunta del trabajo y el LLM juzga la pertinencia de lo que encuentra (ver [Cómo funciona la búsqueda del agente](#cómo-funciona-la-búsqueda-del-agente-x)). Después, con reglas y sin LLM, los estudios que juzgó pertinentes (puntaje 2 o 3) entre sus 100 primeros resultados se comparan con las referencias del trabajo, igual que en el recall: mismo DOI o mismo título. Cada referencia se compara tal como se citó y tal como la encontró la verificación, así que cuenta aunque traiga un error, como el año. El DOI citado no se usa si la verificación mostró que es de otra obra.
+Estima qué tan completa fue la búsqueda del trabajo. Con `evaluar_cli --completitud`, el agente hace su propia búsqueda con la pregunta del trabajo y el LLM juzga la pertinencia de lo que encuentra (ver [Cómo funciona la búsqueda del agente](#cómo-funciona-la-búsqueda-del-agente-x)). Después, con reglas y sin LLM, todos los estudios que juzgó pertinentes (puntaje 2 o 3) se comparan con las referencias del trabajo, igual que en el recall: mismo DOI o mismo título. Cada referencia se compara tal como se citó y tal como la encontró la verificación, así que cuenta aunque traiga un error, como el año. El DOI citado no se usa si la verificación mostró que es de otra obra.
 
 El resultado tiene dos partes:
 
 - **Cobertura:** la proporción de los estudios pertinentes del agente que el trabajo cita, por ejemplo «cita 9 de 40 (22,5 %)».
-- **Estudios potencialmente omitidos:** los pertinentes que el trabajo no cita, en el orden del agente, con el puntaje y el motivo que dio el LLM.
+- **Estudios potencialmente omitidos:** los pertinentes que el trabajo no cita, agrupados por puntaje (primero los claramente pertinentes, con 3, y después los probablemente pertinentes, con 2), con el motivo que dio el LLM.
 
 Para no contar como omitidos estudios que el estudiante no podía encontrar o que dejó fuera por sus propios criterios:
 
@@ -257,7 +257,9 @@ Para no contar como omitidos estudios que el estudiante no podía encontrar o qu
 
 Ambos se reconocen con reglas sobre el texto, y el reporte muestra la frase del trabajo de la que salieron.
 
-Es una estimación. Depende de la búsqueda del agente, que se valida en el experimento (PI1), y del juicio del LLM: un estudio señalado puede no ser pertinente, por eso la tesis revisa a mano una muestra de los omitidos. Para que esa validación sea válida, la completitud debe calcularse con el mismo modelo y los mismos parámetros del agente que se usen en el experimento. El agente toma 100 resultados (`COMPLETITUD_K` en `config.py`), el mismo k del recall@100.
+Es una estimación. Depende de la búsqueda del agente, que se valida en el experimento (PI1), y del juicio del LLM: un estudio señalado puede no ser pertinente, por eso la tesis revisa a mano una muestra de los omitidos. Para que esa validación sirva, la completitud debe calcularse con el mismo modelo y los mismos parámetros del agente que se usen en el experimento.
+
+La comparación no se limita a los 100 primeros resultados del agente. Con una pregunta amplia, el agente juzga pertinentes cientos de estudios, y entre los que tienen el mismo puntaje su orden no indica cuál es más pertinente: un corte en 100 dejaría fuera estudios tan pertinentes como los de arriba. El único límite es el tope de estudios que revisa el agente (1.000, `AGENTE_MAX_CANDIDATOS` en `config.py`); si lo alcanza, el reporte advierte que puede haber más estudios pertinentes y que la cobertura real podría ser menor.
 
 ## Fiabilidad de la citación (RF-12)
 
