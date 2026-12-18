@@ -6,7 +6,7 @@ import json
 from pathlib import Path
 
 import pytest
-from llm_simulado import LLMSimulado, plan, por_palabra
+from llm_simulado import LLMSimulado, plan
 from test_agente import FuentesSimuladas
 from test_extremo_a_extremo import CROSSREF, SOLO_OPENALEX
 
@@ -155,16 +155,25 @@ performance. Computers & Education, 80, 152–161. https://doi.org/10.1016/j.com
 """
 
 
+def juez(titulo):
+    """El LLM simulado: lo que trata de gamificación es pertinente; la plataforma, solo
+    probablemente (puntaje 2)."""
+    titulo = titulo.lower()
+    if "platform" in titulo:
+        return 2
+    return 3 if "gamif" in titulo else 0
+
+
 @pytest.fixture
 def agente_simulado(monkeypatch):
-    """El agente con fuentes y LLM simulados: el LLM juzga pertinente lo que trata de gamificación."""
+    """El agente con fuentes y LLM simulados."""
     fuentes = FuentesSimuladas(
         openalex={"gamification higher education": [HANUS, SEABORN, QUIZZES, EJERCICIO, ANTIGUO]},
         semantic_scholar={"gamification higher education": [HUANG],
                           "gamified learning university": [MEKLER, PLATAFORMA]})
     monkeypatch.setattr(agente, "FUENTES", fuentes.fuentes())
     llm = LLMSimulado([plan("gamification higher education"), plan("gamified learning university"),
-                       plan(terminar=True)], juez=por_palabra("gamif"))
+                       plan(terminar=True)], juez=juez)
     monkeypatch.setattr(evaluar_cli, "ClienteLLM", lambda: llm)
     return fuentes, llm
 
@@ -197,6 +206,8 @@ def test_evaluar_cli_estima_la_completitud(tmp_path, monkeypatch, capsys, fuente
                                                              PLATAFORMA.titulo}
     assert [s["titulo"] for s in c["estudios_fuera_de_periodo"]] == [ANTIGUO.titulo]  # 2011
     assert c["cobertura"] == pytest.approx(3 / 6)
+    assert c["pertinentes_por_puntaje"] == {"3": 6, "2": 1}
+    assert c["omitidos_por_puntaje"] == {"3": 2, "2": 1}
     assert reporte["desempeno"]["busqueda_agente"]["detalle"]["total_pertinentes"] == 7
     assert reporte["desempeno"]["nota"] is None
     assert reporte["trazabilidad"]["usos_llm"] == ["busqueda_agente"]
@@ -207,9 +218,15 @@ def test_evaluar_cli_estima_la_completitud(tmp_path, monkeypatch, capsys, fuente
 
     assert ("Completitud de la búsqueda: el trabajo cita 3 de 6 estudios pertinentes que "
             "encontró el agente (50,0 %).") in salida
+    assert "  Pertinentes según el LLM: 6 con puntaje 3 y 1 con puntaje 2." in salida
     assert "  ciclo 1:" in salida  # el progreso del agente
     assert "cita 3 de 6 estudios pertinentes del agente" in pagina  # tarjeta del resumen
     assert "Estudios potencialmente omitidos (3)" in pagina
+    # Agrupados por puntaje: también aparecen los probablemente pertinentes.
+    assert "Puntaje 3: claramente pertinentes (2)" in pagina
+    assert "Puntaje 2: probablemente pertinentes (1)" in pagina
+    assert pagina.index("Puntaje 3: claramente") < pagina.index(PLATAFORMA.titulo)
+    assert "de los pertinentes hay 6 con puntaje 3 y 1 con puntaje 2" in pagina
     assert "Estudios pertinentes que el trabajo cita (3)" in pagina
     assert "Fuera del período del trabajo (1)" in pagina
     assert "12 de agosto de 2024, la fecha de búsqueda que informa el trabajo" in pagina

@@ -105,7 +105,7 @@ C = reg("Kahoot and intrinsic motivation in teacher education", "", 2018)
 ANTIGUA = reg("Early experiences with gamification in higher education", "10.1/antigua", 2010)
 SIN_ANIO = reg("Gamification and engagement in nursing education", "10.1/e", None)
 NO_PERTINENTE = reg("Physical exercise and stress among older adults", "10.1/f", 2018)
-FUERA_DE_K = reg("Serious games for medical students", "10.1/g", 2019)
+DESPUES_DE_K = reg("Serious games for medical students", "10.1/g", 2019)
 
 REFERENCIAS = [
     verificada(A.titulo, "10.1/a", 2019, encontrada=A),                    # 1: por DOI
@@ -117,14 +117,18 @@ REFERENCIAS = [
 ]
 
 
-def busqueda_agente(registros, pertinentes, k=None, errores=()):
+def busqueda_agente(registros, puntajes, k=None, errores=(), parada="máximo de ciclos"):
+    """Resultado del agente con su detalle, como lo entrega busqueda/agente.py: todos los
+    estudios juzgados, en su orden (primero los de mayor puntaje), y los k primeros completos."""
     k = k or len(registros)
-    candidatos = [{"posicion": i, "titulo": r.titulo, "puntaje": 3 if p else 0,
-                   "pertinente": p, "motivo": f"motivo {i}"}
-                  for i, (r, p) in enumerate(zip(registros, pertinentes), start=1)]
-    detalle = {"candidatos": candidatos, "ciclos": [{}, {}], "criterio_parada": "máximo de ciclos",
+    candidatos = [{"posicion": i, "titulo": r.titulo, "doi": r.doi, "anio": r.anio,
+                   "primer_autor": r.autores[0], "fuente": r.fuente, "puntaje": p,
+                   "pertinente": p >= 2, "motivo": f"motivo {i}"}
+                  for i, (r, p) in enumerate(zip(registros, puntajes), start=1)]
+    detalle = {"candidatos": candidatos, "ciclos": [{}, {}], "criterio_parada": parada,
                "total_candidatos": len(registros), "total_juzgados": len(registros),
-               "total_pertinentes": sum(pertinentes), "parametros": {"umbral_pertinencia": 2},
+               "total_pertinentes": sum(p >= 2 for p in puntajes),
+               "parametros": {"umbral_pertinencia": 2, "max_candidatos": 1000},
                "llm": {"modelo": "simulado"}, "semilla": 1,
                "uso_llm": {"llamadas": 4, "costo_usd": 0.0123}, "duracion_seg": 300.0}
     return ResultadoBusqueda(metodo="agente", pregunta="¿Pregunta?", consultas=["gamification"],
@@ -136,44 +140,56 @@ def estimar(busqueda, limite=FechaLimite("2024-08-12", "informada"), periodo=Per
 
 
 def test_compara_los_estudios_pertinentes_con_las_referencias_del_trabajo():
-    registros = [A, OTRA, B, C, ANTIGUA, SIN_ANIO, NO_PERTINENTE, FUERA_DE_K]
-    c = estimar(busqueda_agente(registros, [True] * 6 + [False, True], k=7))
+    registros = [A, OTRA, B, C, ANTIGUA, SIN_ANIO, DESPUES_DE_K, NO_PERTINENTE]
+    c = estimar(busqueda_agente(registros, [3, 3, 3, 3, 3, 2, 2, 0], k=5))
 
     assert [(s.titulo, s.referencia, s.criterio) for s in c.citados] == [
         (A.titulo, 1, "doi"), (B.titulo, 2, "doi"), (C.titulo, 3, "titulo")]
-    # La obra cuyo DOI se citó por error no cuenta como citada.
-    assert [s.titulo for s in c.omitidos] == [OTRA.titulo, SIN_ANIO.titulo]
+    # La obra cuyo DOI se citó por error no cuenta como citada. Los pertinentes que quedaron
+    # después del puesto k también se comparan, y los de puntaje 2 cuentan igual que los de 3.
+    assert [(s.titulo, s.puntaje) for s in c.omitidos] == [
+        (OTRA.titulo, 3), (SIN_ANIO.titulo, 2), (DESPUES_DE_K.titulo, 2)]
     assert [s.titulo for s in c.fuera_de_periodo] == [ANTIGUA.titulo]  # 2010, fuera de 2013-2024
-    assert c.considerados == 5 and c.cobertura == pytest.approx(3 / 5)
+    assert c.considerados == 6 and c.cobertura == pytest.approx(3 / 6)
+    assert c.pertinentes == 7 and c.por_puntaje() == {3: 5, 2: 2}
     omitido = c.omitidos[0]
-    assert (omitido.posicion, omitido.puntaje, omitido.motivo) == (2, 3, "motivo 2")
+    assert (omitido.posicion, omitido.primer_autor, omitido.motivo) == (2, "Autor", "motivo 2")
     assert c.avisos == []
     datos = c.a_dict()
-    assert (datos["citados"], datos["omitidos"], datos["fuera_de_periodo"]) == (3, 2, 1)
+    assert (datos["citados"], datos["omitidos"], datos["fuera_de_periodo"]) == (3, 3, 1)
+    assert datos["pertinentes_por_puntaje"] == {"3": 5, "2": 2}
+    assert datos["omitidos_por_puntaje"] == {"3": 1, "2": 2}
     assert datos["busqueda"]["consultas"] == ["gamification"]
     assert datos["busqueda"]["uso_llm"]["costo_usd"] == 0.0123
 
 
 def test_un_estudio_citado_cuenta_aunque_sea_de_fuera_del_periodo():
     antes = verificada(ANTIGUA.titulo, "10.1/antigua", 2010, encontrada=ANTIGUA)
-    c = estimar_completitud(busqueda_agente([ANTIGUA], [True]), [antes],
+    c = estimar_completitud(busqueda_agente([ANTIGUA], [3]), [antes],
                             FechaLimite("2024-08-12", "informada"), Periodo(2013, 2024))
     assert len(c.citados) == 1 and c.fuera_de_periodo == [] and c.cobertura == 1
 
 
 def test_sin_estudios_pertinentes_la_cobertura_no_se_define():
-    c = estimar(busqueda_agente([NO_PERTINENTE], [False]))
+    c = estimar(busqueda_agente([NO_PERTINENTE], [1]))
     assert c.considerados == 0 and c.cobertura is None
     assert completitud.describir(c)[0].endswith("no se puede estimar.")
 
 
 def test_avisa_si_falta_la_fecha_o_si_la_busqueda_quedo_incompleta():
-    c = estimar(busqueda_agente([A], [True], errores=["semantic_scholar: HTTP 503"]),
+    c = estimar(busqueda_agente([A], [3], errores=["semantic_scholar: HTTP 503"]),
                 limite=FechaLimite())
     assert len(c.avisos) == 2
     assert "no informa la fecha de su búsqueda" in c.avisos[0]
     assert "incompleta (semantic_scholar: HTTP 503)" in c.avisos[1]
     assert not c.busqueda_completa
+
+
+def test_avisa_si_el_agente_llego_a_su_tope_de_estudios():
+    c = estimar(busqueda_agente([A, OTRA], [3, 3], parada="tope de candidatos"))
+    assert c.avisos == ["El agente se detuvo al llegar a su tope de 1000 estudios revisados: puede "
+                        "haber estudios pertinentes que no alcanzó a juzgar, así que la cobertura "
+                        "real podría ser menor."]
 
 
 def test_requiere_la_busqueda_del_agente():
@@ -185,10 +201,11 @@ def test_requiere_la_busqueda_del_agente():
 
 def test_resumen_para_la_consola():
     registros = [A, OTRA, B, C, ANTIGUA, SIN_ANIO]
-    lineas = completitud.describir(estimar(busqueda_agente(registros, [True] * 6)))
+    lineas = completitud.describir(estimar(busqueda_agente(registros, [3, 3, 3, 3, 3, 2])))
     assert lineas == [
         "Completitud de la búsqueda: el trabajo cita 3 de 5 estudios pertinentes que encontró "
         "el agente (60,0 %).",
+        "  Pertinentes según el LLM: 5 con puntaje 3 y 1 con puntaje 2.",
         "  Potencialmente omitidos: 2. Los de mayor puntaje:",
         f"    [2] {OTRA.titulo} (2018)",
         f"    [6] {SIN_ANIO.titulo}",
@@ -203,6 +220,6 @@ def test_resumen_para_la_consola():
 
 def test_el_resultado_se_puede_guardar_en_json():
     import json
-    c = estimar(busqueda_agente([A, OTRA], [True, True]))
+    c = estimar(busqueda_agente([A, OTRA], [3, 2]))
     assert isinstance(c, EstimacionCompletitud)
     json.dumps(c.a_dict())

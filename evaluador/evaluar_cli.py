@@ -113,7 +113,7 @@ def main(argumentos: list[str] | None = None) -> int:
         limite = completitud.fecha_limite(trabajo.busqueda, args.fecha_limite)
         periodo = completitud.periodo_declarado(
             trabajo.busqueda, int(limite.fecha[:4]) if limite.fecha else None)
-        condiciones = CondicionesBusqueda(k=config.COMPLETITUD_K, fecha_limite=limite.fecha)
+        condiciones = CondicionesBusqueda(fecha_limite=limite.fecha)
         print(f"\nBuscando estudios con el agente para estimar la completitud (fecha límite: "
               f"{limite.fecha or 'ninguna'}). Tarda de 5 a 10 minutos…")
         busqueda_agente = buscar_con_agente(anonimizar(trabajo.pregunta), condiciones, cliente,

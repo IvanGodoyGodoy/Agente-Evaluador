@@ -9,7 +9,7 @@ o de las fuentes se escapa antes de insertarlo.
 from html import escape
 
 from evaluador.metricas.citacion import CAMPOS, porcentaje
-from evaluador.metricas.completitud import costo, estudios, fecha_en_palabras
+from evaluador.metricas.completitud import costo, estudios, fecha_en_palabras, puntajes
 from evaluador.metricas.diversidad import IDIOMAS, PAISES
 from evaluador.metricas.prisma_s import SECCIONES
 
@@ -35,6 +35,8 @@ METODOS_PREGUNTA = {"reglas": "encontrada con reglas", "llm": "extraída con el 
 USOS_LLM = {"pregunta": "extraer la pregunta de investigación",
             "busqueda_agente": "la búsqueda del agente (proponer consultas y juzgar la pertinencia "
                                "de los estudios)"}
+ESCALA = {3: "claramente pertinentes", 2: "probablemente pertinentes", 1: "poco pertinentes",
+          0: "no pertinentes"}  # la escala del juicio del agente
 CRITERIOS = {"doi": "mismo DOI", "titulo": "mismo título",
              "titulo_parcial": "título sin subtítulo, con el mismo autor y año"}
 
@@ -284,8 +286,8 @@ def _diversidad(reporte: dict) -> str:
 def _estudio(s: dict) -> str:
     """Un estudio encontrado por el agente, con su DOI enlazado."""
     partes = [f"«{e(s['titulo'])}»"]
-    if s.get("autores"):
-        partes.append(e(", ".join(s["autores"])))
+    if s.get("primer_autor"):
+        partes.append(e(s["primer_autor"]))
     if s.get("anio"):
         partes.append(e(s["anio"]))
     if s.get("doi"):
@@ -331,32 +333,42 @@ def _completitud(reporte: dict) -> str:
         return partes[0] + f"<p>{e(d.get('nota'))}</p></section>"
     partes.append(
         "<p>El agente buscó estudios con la pregunta del trabajo en OpenAlex y Semantic Scholar, "
-        f"y un LLM juzgó su pertinencia por título y resumen. Los que juzgó pertinentes, entre sus "
-        f"{c['k']} primeros resultados, se comparan con las referencias del trabajo por DOI o "
-        "título, sin LLM. Es una estimación: depende de la búsqueda del agente y del juicio del "
-        "LLM, así que conviene revisar cada estudio señalado antes de concluir que falta en el "
-        "trabajo.</p>")
+        "y un LLM juzgó su pertinencia por título y resumen. Todos los que juzgó pertinentes se "
+        "comparan con las referencias del trabajo por DOI o título, sin LLM. Es una estimación: "
+        "depende de la búsqueda del agente y del juicio del LLM, así que conviene revisar cada "
+        "estudio señalado antes de concluir que falta en el trabajo.</p>")
     if c["cobertura"] is None:
-        partes.append(f"<p><strong>El agente no encontró estudios pertinentes</strong> entre sus "
-                      f"{c['k']} primeros resultados: la cobertura no se puede estimar.</p>")
+        partes.append("<p><strong>El agente no encontró estudios pertinentes</strong>: la "
+                      "cobertura no se puede estimar.</p>")
     else:
         resto = ("ninguno queda como potencialmente omitido" if not c["omitidos"]
                  else "el otro queda como potencialmente omitido" if c["omitidos"] == 1
                  else f"los otros {c['omitidos']} quedan como potencialmente omitidos")
+        conteo = {int(p): n for p, n in c["pertinentes_por_puntaje"].items()}
         partes.append(f"<p><strong>El trabajo cita {c['citados']} de {estudios(c['considerados'])} "
-                      f"que encontró el agente ({porcentaje(c['cobertura'])})</strong>; {resto}.</p>")
+                      f"que encontró el agente ({porcentaje(c['cobertura'])})</strong>; {resto}. "
+                      f"Según el LLM, de los pertinentes hay {e(puntajes(conteo))}.</p>")
     if c["avisos"]:
         partes.append('<div class="aviso"><ul class="datos">'
                       + "".join(f"<li>{e(a)}</li>" for a in c["avisos"]) + "</ul></div>")
     partes.append('<h3>Condiciones de la búsqueda</h3><ul class="datos">'
                   + "".join(f"<li>{x}</li>" for x in _condiciones(c)) + "</ul>")
     if c["estudios_omitidos"]:
-        filas = [f'<tr><td class="n">{s["posicion"]}</td><td class="cita">{_estudio(s)}</td>'
-                 f'<td class="n">{e(s["puntaje"])}</td><td class="evidencia">{e(s["motivo"])}</td></tr>'
-                 for s in c["estudios_omitidos"]]
+        filas, puntaje = [], object()
+        for s in c["estudios_omitidos"]:  # vienen en el orden del agente: por puntaje
+            if s["puntaje"] != puntaje:
+                puntaje = s["puntaje"]
+                n = sum(1 for x in c["estudios_omitidos"] if x["puntaje"] == puntaje)
+                nombre = ESCALA.get(puntaje, "sin juicio")
+                filas.append(f'<tr class="grupo"><td colspan="4">Puntaje {e(puntaje)}: {nombre} '
+                             f'({n})</td></tr>')
+            filas.append(f'<tr><td class="n">{s["posicion"]}</td><td class="cita">{_estudio(s)}</td>'
+                         f'<td class="n">{e(s["puntaje"])}</td>'
+                         f'<td class="evidencia">{e(s["motivo"])}</td></tr>')
         partes.append(f"<h3>Estudios potencialmente omitidos ({c['omitidos']})</h3>"
-                      '<p class="nota">En el orden del agente: primero los de mayor puntaje '
-                      "(escala de 0 a 3). El motivo es la explicación breve que dio el LLM.</p>"
+                      '<p class="nota">Agrupados por puntaje (escala de 0 a 3) y, dentro de cada '
+                      "grupo, en el orden del agente. «Pos.» es la posición en ese orden. El "
+                      "motivo es la explicación breve que dio el LLM.</p>"
                       + _tabla(["Pos.", "Estudio", "Puntaje", "Motivo del LLM"], filas))
     if c["estudios_citados"]:
         filas = [f'<tr><td class="cita">{_estudio(s)}</td><td class="n">{s["referencia"]}</td>'
