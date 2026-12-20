@@ -1,0 +1,19 @@
+trabajo;numero;anotacion;campo;referencia;nota
+trabajo_prueba_gamificacion.docx;1;correcta;;Buckley y Doyle (2016);
+trabajo_prueba_gamificacion.docx;2;correcta;;Deterding et al. (2011);
+trabajo_prueba_gamificacion.docx;3;correcta;;Domínguez et al. (2013);
+trabajo_prueba_gamificacion.docx;4;correcta;;Hanus y Fox (2015);citada sin el subtítulo
+trabajo_prueba_gamificacion.docx;5;metadatos;autores;Homner y Sailer (2020);autores invertidos: es Sailer y Homner
+trabajo_prueba_gamificacion.docx;6;metadatos;doi;Huang et al. (2020);el DOI citado es de otra obra
+trabajo_prueba_gamificacion.docx;7;correcta;;Kapp (2012);libro sin DOI
+trabajo_prueba_gamificacion.docx;8;correcta;;Mekler et al. (2017);
+trabajo_prueba_gamificacion.docx;9;inexistente;;Muñoz y Castillo (2021);inventada, con un DOI que no existe
+trabajo_prueba_gamificacion.docx;10;correcta;;Ortiz-Colón et al. (2018);
+trabajo_prueba_gamificacion.docx;11;correcta;;Ouzzani et al. (2016);
+trabajo_prueba_gamificacion.docx;12;correcta;;Page et al. (2021);
+trabajo_prueba_gamificacion.docx;13;inexistente;;Rojas Tapia y Fuentes Araya (2022);inventada, sin DOI
+trabajo_prueba_gamificacion.docx;14;correcta;;Ryan y Deci (2000);
+trabajo_prueba_gamificacion.docx;15;correcta;;Sailer et al. (2017);
+trabajo_prueba_gamificacion.docx;16;correcta;;Sterne et al. (2019);
+trabajo_prueba_gamificacion.docx;17;metadatos;anio;Subhash y Cudney (2016);el año correcto es 2018
+trabajo_prueba_gamificacion.docx;18;incompleta;;Werbach y Hunter (2012);sin título

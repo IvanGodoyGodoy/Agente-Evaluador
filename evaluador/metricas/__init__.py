@@ -9,6 +9,6 @@
   la proporción de ítems informados (RF-13).
 - diversidad.py: diversidad de las fuentes, con la proporción de referencias por idioma,
   acceso abierto y país de la institución del primer autor según OpenAlex (RF-14).
-
-Pendiente: precisión, recall y F1 de la detección (RF-17).
+- deteccion.py: desempeño del evaluador como detector de referencias problemáticas, con la
+  precisión, el recall y el F1 contra una anotación manual (RF-17).
 """
