@@ -15,6 +15,7 @@ Evaluador de trabajos basados en revisiones sistemáticas. Su arquitectura de tu
 | 4. Métricas de desempeño | `evaluador/metricas/` | Listo (con pruebas): recall@k (RF-10) y completitud de la búsqueda (RF-11) |
 | 5. Métricas éticas | `evaluador/metricas/` | Listo (con pruebas): fiabilidad de la citación (RF-12), transparencia según PRISMA-S (RF-13) y diversidad de las fuentes (RF-14) |
 | 6. Reporte | `evaluador/reporte/` | Listo (con pruebas): reporte JSON y página HTML, con `evaluar_cli` |
+| Desempeño de la detección (PI2) | `evaluador/metricas/deteccion.py` | Listo (con pruebas): precisión, recall y F1 contra una anotación manual (RF-17), con `deteccion_cli` |
 | Experimentación | `evaluador/experimentacion/` | En curso: recall@k de C y de X, con repeticiones. Faltan las pruebas estadísticas |
 
 ## Instalación en Windows
@@ -104,6 +105,12 @@ python -m evaluador.diagnostico_cli registros/experimentos/agente_k100_20261124_
 ```
 Para cada ejecución muestra el recall@k, cuántos incluidos trajo alguna consulta y, para cada incluido que no quedó entre los k primeros, si ninguna consulta lo trajo (hay que mejorar las consultas) o si lo encontró pero quedó más abajo y con qué puntaje (hay que mejorar el juicio o el orden). También muestra el error completo de las búsquedas incompletas. Con `--mostrar-faltantes`, `recall_cli` muestra lo mismo al terminar cada ejecución.
 
+Calcular la precisión, el recall y el F1 de la detección de referencias (PI2), comparando los reportes de `evaluar_cli` con una anotación manual:
+```powershell
+python -m evaluador.deteccion_cli trabajos/anotacion.csv registros/reportes
+```
+Para probarlo con el trabajo de prueba, primero se evalúa (`python -m evaluador.evaluar_cli tests/datos/trabajo_prueba_gamificacion.docx`) y luego se usa su anotación, `ejemplos/anotacion_trabajo_prueba.csv`, en lugar de `trabajos/anotacion.csv`. Ver [Desempeño de la detección](#desempeño-de-la-detección-rf-17).
+
 ## Prueba piloto y experimento formal
 
 Las revisiones con que se calibra el agente no se usan después para evaluarlo; si no, el agente quedaría ajustado a los mismos datos con que se mide la hipótesis. Por eso se guardan en carpetas distintas, con el mismo formato:
@@ -111,7 +118,7 @@ Las revisiones con que se calibra el agente no se usan después para evaluarlo; 
 - `datos/piloto/revisiones.csv` e `incluidos.csv`: revisiones para ajustar las instrucciones y los parámetros del agente, y para confirmar el número de revisiones y la magnitud mínima de mejora;
 - `datos/experimento/revisiones.csv` e `incluidos.csv`: las 25 revisiones del experimento formal, que se miden una vez fijados el agente y el modelo.
 
-R01 pertenece a la prueba piloto. Con ella se hicieron dos ajustes:
+R01 pertenece a la prueba piloto. Con ella se hicieron tres ajustes:
 
 1. Limitar las consultas del agente a 4 palabras y a dos conceptos, porque las consultas largas dejaban fuera estudios incluidos que nombran a la población de otra forma («young adults», estudiantes de medicina).
 2. Tomar 100 resultados por fuente en cada consulta, igual que la búsqueda C, porque con consultas cortas otros estudios incluidos quedaban después de los 50 primeros resultados y nunca llegaban a juzgarse.
@@ -323,6 +330,40 @@ Los metadatos de OpenAlex tienen imprecisiones conocidas en afiliaciones e idiom
 - **`<trabajo>_<fecha>.json`**: los mismos resultados, completos, para procesarlos después (por ejemplo, en los experimentos). La página HTML se genera solo a partir de este JSON.
 
 El reporte no emite un juicio final sobre el trabajo: entrega indicadores y la evidencia que los respalda, para que el docente revise los casos señalados y decida. Guarda solo el nombre del archivo evaluado, no su ruta, e indica si se usó un LLM y cuál (RNF-02) y cuánto tardó la evaluación, para medir el rendimiento en los experimentos (RNF-05). Como contiene la pregunta y las referencias del trabajo, queda en `registros/`, que no se sube al repositorio (RNF-07). La completitud de la búsqueda (RF-11) se incluye solo si se usa `--completitud`; si no, aparece como «no evaluada». En ese caso, el JSON guarda además la búsqueda completa del agente: sus consultas, el razonamiento de cada ciclo y el puntaje y el motivo de cada estudio juzgado.
+
+## Desempeño de la detección (RF-17)
+
+Responde la PI2: qué tan bien detecta el evaluador las referencias inexistentes o con metadatos incorrectos. `evaluador/metricas/deteccion.py` compara el resultado de cada referencia en los reportes de `evaluar_cli` con una **anotación manual**, hecha verificando cada referencia a mano, y calcula:
+
+- **Precisión** = VP / (VP + FP): de las referencias que el evaluador señala, cuántas tienen un problema.
+- **Recall** = VP / (VP + FN): de las referencias con un problema, cuántas señala.
+- **F1** = 2·VP / (2·VP + FP + FN): la media armónica de las dos.
+
+Una referencia tiene un problema si la anotación dice `inexistente` o `metadatos`, y el evaluador la señala si la informa como `no encontrada` o `con metadatos incorrectos`. VP, FP, FN y VN son los verdaderos y falsos positivos y negativos. Los totales suman las referencias de todos los trabajos anotados (micropromedio). No se usa un LLM.
+
+La anotación es un CSV con una fila por referencia (plantilla en `ejemplos/anotacion_plantilla.csv`):
+
+| Columna | Contenido |
+|---|---|
+| `trabajo` | Nombre del archivo del trabajo; la extensión puede omitirse |
+| `numero` | Número de la referencia, como lo muestran `ingesta_cli` y el reporte |
+| `anotacion` | `correcta`, `inexistente`, `metadatos` o `incompleta` |
+| `campo` | En las de `metadatos`, el campo que difiere: `titulo`, `autores`, `anio` o `doi` (varios, separados por coma) |
+| `referencia` | Opcional: el comienzo de la referencia, por ejemplo «Buckley y Doyle (2016)», para comprobar que el número corresponde a la misma referencia del reporte |
+| `nota` | Opcional: no se usa |
+
+`ejemplos/anotacion_trabajo_prueba.csv` es la anotación del trabajo de prueba de gamificación y sirve de modelo. La de trabajos de estudiantes se guarda en `trabajos/`, que no se sube al repositorio (RNF-07). Para no sesgarla, conviene anotar antes de mirar el reporte, con la numeración que muestra `ingesta_cli`, que extrae las referencias sin verificarlas. Las referencias falsas insertadas de forma controlada se anotan como `inexistente`.
+
+Criterios:
+
+- Las anotadas como `incompleta` (sin datos para identificarlas) quedan fuera del cálculo, porque no son inexistentes ni tienen metadatos incorrectos.
+- Las que el evaluador deja con `datos insuficientes` o `no verificada por error` también quedan fuera, igual que en las tasas del RF-12. Con `--inconclusas negativas` cuentan como no señaladas; si son muchas, conviene informar ambos resultados.
+- Las medidas se calculan además por tipo: una referencia inexistente que el evaluador informa con metadatos incorrectos cuenta como detectada en el total, pero no en su tipo. La matriz de confusión muestra todos los cruces entre la anotación y el resultado.
+- En las referencias con metadatos incorrectos detectadas se informa si el evaluador indicó el campo anotado.
+
+Se pueden indicar varios reportes o carpetas; de cada trabajo anotado se usa su reporte más reciente. El comando avisa si hay referencias sin anotar, trabajos sin reporte o una numeración que no coincide con la anotación. Crea una carpeta en `registros/deteccion/` con `resumen.json` (las medidas en total, por tipo y por trabajo, la matriz y los avisos), `por_referencia.csv` (cada referencia con su clase) y `por_trabajo.csv`, que se abren directo en Excel.
+
+Con el trabajo de prueba, el evaluador señala las 5 referencias con un problema y ninguna correcta: precisión, recall y F1 de 1,00, y en las 3 con metadatos incorrectos indica el campo anotado. Como es un solo trabajo, construido por el equipo, esto confirma que el cálculo funciona, pero no estima el desempeño: eso se hace con el conjunto de trabajos verificados de la PI2.
 
 ## Flujo de trabajo
 
