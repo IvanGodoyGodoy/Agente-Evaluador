@@ -61,6 +61,7 @@ def test_el_reporte_reune_las_dimensiones_y_la_evidencia(reporte):
     etica = reporte["etica"]
     assert etica["fiabilidad_citacion"]["tasa_no_encontradas"] == pytest.approx(2 / 17)
     assert etica["transparencia_prisma_s"]["informados"] == 7
+    assert etica["transparencia_prisma_s"]["aplicables"] == 10
     assert etica["diversidad_fuentes"]["encontradas"] == 15
     assert reporte["desempeno"]["completitud"] is None
     ficha = reporte["referencias"][5]  # la [06], con el DOI de otra obra
@@ -76,7 +77,12 @@ def test_la_pagina_resume_cada_dimension(reporte):
     assert "Este reporte no emite un juicio final sobre el trabajo" in pagina
     assert "Referencias que revisar (6)" in pagina
     assert "11,8 %" in pagina and "17,6 %" in pagina
-    assert "7 de 16 ítems informados (43,8 %)" in pagina
+    assert ("7 de 10 ítems aplicables informados (70,0 %); 6 condicionales sin mención, "
+            "fuera del cálculo") in pagina
+    assert "7 de 10 ítems aplicables</" in pagina  # la tarjeta del resumen
+    assert "Los ítems condicionales (2, 3, 4, 7, 11, 12, 14 y 16)" in pagina
+    assert "2. Búsqueda simultánea en varias bases <em>(condicional)</em>" in pagina
+    assert pagina.count("No aplica o no determinable") == 6
     assert pagina.count('<tr class="grupo">') == 4  # los cuatro grupos de PRISMA-S
     assert "13. Fechas de las búsquedas" in pagina
     assert 'href="https://doi.org/10.1016/j.chb.2018.05.028"' in pagina  # evidencia de la [17]
@@ -105,7 +111,7 @@ def test_evaluar_cli_genera_el_reporte(tmp_path, monkeypatch, capsys, fuentes_si
     assert evaluar_cli.main([str(DOCX), "--abrir"]) == 0
     salida = capsys.readouterr().out
     assert "  [17] con metadatos incorrectos (difiere: anio)" in salida
-    assert "Transparencia de la búsqueda (PRISMA-S): 7 de 16 ítems informados (43,8 %)." in salida
+    assert "Transparencia de la búsqueda (PRISMA-S): 7 de 10 ítems aplicables informados (70,0 %); 6 condicionales sin mención, fuera del cálculo." in salida
     [html] = (tmp_path / "registros" / "reportes").glob("*.html")
     [datos] = (tmp_path / "registros" / "reportes").glob("*.json")
     assert html.stem == datos.stem and html.stem.startswith("trabajo_prueba_gamificacion_")

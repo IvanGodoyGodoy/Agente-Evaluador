@@ -281,7 +281,7 @@ Además se informan los campos que difieren en las referencias con metadatos inc
 
 ## Transparencia de la búsqueda (PRISMA-S, RF-13)
 
-`evaluador/metricas/prisma_s.py` revisa los 16 ítems de PRISMA-S (Rethlefsen et al., 2021) en el texto del trabajo, desde la sección de método hasta el final: resultados y anexos incluidos, sin la lista de referencias. Cada ítem queda como informado o no informado, con la frase del trabajo que lo respalda. El **indicador de transparencia** es la proporción de ítems informados.
+`evaluador/metricas/prisma_s.py` revisa los 16 ítems de PRISMA-S (Rethlefsen et al., 2021) en el texto del trabajo, desde la sección de método hasta el final: resultados y anexos incluidos, sin la lista de referencias. Cada ítem queda como informado, no informado o «no aplica o no determinable», con la frase del trabajo que lo respalda. El **indicador de transparencia** es la proporción de los ítems aplicables que el trabajo informa.
 
 | Grupo | Ítem | Qué se busca en el texto |
 |---|---|---|
@@ -306,9 +306,12 @@ Criterios:
 
 - Un ítem cuenta como informado si el trabajo lo menciona, aunque sea para decir que no se hizo («no se contactó a los autores»), porque PRISMA-S pide indicar si se hizo.
 - Si se informa de forma incompleta, cuenta como informado y la nota lo explica: por ejemplo, el total de registros sin el de cada base (ítem 15), menos ecuaciones que bases (ítem 8) o la eliminación de duplicados sin el programa usado (ítem 16).
-- Los ítems 2, 3, 11 y 12 solo corresponden a algunas revisiones. Como con reglas no se puede distinguir si a un trabajo no le corresponden o si no los informó, cuentan como no informados en todos los trabajos por igual.
+- Los ítems **condicionales** (2, 3, 4, 7, 11, 12, 14 y 16) solo corresponden a algunas búsquedas: su redacción en PRISMA-S empieza con un «si» o pide describir «cualquier» fuente o método usado. Si el trabajo los menciona, cuentan como informados. Si no los menciona, con reglas no se puede saber si los omitió o si no le correspondían, así que se marcan como «no aplica o no determinable» y quedan fuera de la base del indicador.
+- La eliminación de duplicados (16) siempre corresponde cuando el trabajo nombra más de una base: en ese caso, si no la menciona, cuenta como no informada.
+- Los ítems que no son condicionales siempre entran en la base, incluidos los que piden «indicar si» se hizo algo (5, 6 y 10).
+- La lista de condicionales está en una sola línea, `CONDICIONALES`, al comienzo de `prisma_s.py`; el reporte guarda la lista usada. Para volver a los cuatro de la versión anterior, basta con cambiarla por `frozenset({2, 3, 11, 12})`.
 
-Son reglas sobre el texto, sin LLM: pueden fallar con redacciones poco comunes. Por eso la tesis contrasta el resultado con el de un revisor humano en una muestra de trabajos. En el trabajo de prueba de gamificación se informan 7 de 16 ítems (43,8 %) y en el de mindfulness, 5 de 16 (31,2 %).
+Son reglas sobre el texto, sin LLM: pueden fallar con redacciones poco comunes. Por eso la tesis contrasta el resultado con el de un revisor humano en una muestra de trabajos. En el trabajo de prueba de gamificación se informan 7 de 10 ítems aplicables (70,0 %), con 6 condicionales sin mención, y en el de mindfulness, 5 de 9 (55,6 %), con 7 sin mención.
 
 ## Diversidad de las fuentes (RF-14)
 

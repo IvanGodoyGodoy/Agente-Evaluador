@@ -194,7 +194,7 @@ def test_ingesta_cli_guarda_el_resultado_y_las_referencias_para_verificar(docx, 
     assert "Pregunta de investigación (encontrada con reglas)" in salida
     assert "Referencias: 6 (con DOI: 4, con título: 6, con año: 6). Estilos: APA 6" in salida
     assert "python -m evaluador.verificar_cli" in salida
-    assert "Transparencia de la búsqueda (PRISMA-S): 5 de 16 ítems informados (31,2 %)." in salida
+    assert "Transparencia de la búsqueda (PRISMA-S): 5 de 9 ítems aplicables informados (55,6 %); 7 condicionales sin mención, fuera del cálculo." in salida
     carpeta = tmp_path / "registros" / "ingesta"
     [referencias] = carpeta.glob("*_referencias.json")
     datos = json.loads(referencias.read_text("utf-8"))
@@ -205,6 +205,7 @@ def test_ingesta_cli_guarda_el_resultado_y_las_referencias_para_verificar(docx, 
     guardado = json.loads(resultado.read_text("utf-8"))
     assert guardado["pregunta"] == PREGUNTA
     assert guardado["transparencia_prisma_s"]["informados"] == 5
+    assert guardado["transparencia_prisma_s"]["aplicables"] == 9
     assert len(guardado["transparencia_prisma_s"]["items"]) == 16
 
 
