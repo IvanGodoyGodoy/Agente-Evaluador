@@ -17,7 +17,7 @@ from evaluador.metricas.diversidad import DiversidadFuentes
 from evaluador.metricas.prisma_s import TransparenciaPrismaS
 from evaluador.modelos import Estado, ResultadoBusqueda, ResultadoVerificacion, TrabajoIngresado
 
-ESQUEMA = "reporte-evaluador/2"  # cambia si cambia la estructura del JSON
+ESQUEMA = "reporte-evaluador/3"  # cambia si cambia la estructura del JSON
 NOTA_COMPLETITUD = ("No evaluada en esta ejecución. Se estima con la opción --completitud, que "
                     "ejecuta la búsqueda del agente con la pregunta del trabajo (RF-11).")
 NOTA_SIN_PREGUNTA = ("No se pudo estimar: el trabajo no tiene una pregunta de investigación "

@@ -4,16 +4,20 @@ Lista de verificación con los 16 ítems de PRISMA-S (Rethlefsen et al., 2021). 
 marca como informado o no informado mediante reglas aplicadas al texto del trabajo desde
 la sección de método hasta el final (resultados y anexos incluidos, sin la lista de
 referencias), y se guarda la frase que lo respalda. El indicador de transparencia es la
-proporción de ítems informados.
+proporción de los ítems aplicables que el trabajo informa.
 
 Criterios:
 - Un ítem cuenta como informado si el trabajo lo menciona, aunque sea para decir que no se
   hizo (por ejemplo, «no se contactó a los autores»): PRISMA-S pide indicar si se hizo.
 - Si se informa de forma incompleta, cuenta como informado y la nota lo explica; por
   ejemplo, el total de registros sin el de cada base (ítem 15).
-- Los ítems 2, 3, 11 y 12 solo corresponden a algunas revisiones. Como con reglas no se
-  puede saber si a un trabajo no le corresponden o si no los informó, cuentan como no
-  informados en todos los trabajos por igual.
+- Los ítems condicionales (CONDICIONALES) solo corresponden a algunas búsquedas: su
+  redacción en PRISMA-S empieza con un «si» o pide describir «cualquier» fuente o método
+  usado. Si el trabajo los menciona, cuentan como informados. Si no los menciona, con reglas
+  no se puede saber si los omitió o si no le correspondían, así que se marcan como «no
+  aplica o no determinable» y quedan fuera de la base del indicador.
+- La eliminación de duplicados (16) siempre corresponde cuando el trabajo nombra más de una
+  base de datos: en ese caso, si no la menciona, cuenta como no informada.
 
 Son reglas, no comprensión del texto: el resultado se contrasta con el de un revisor
 humano en una muestra de trabajos. No se usa el LLM.
@@ -35,6 +39,10 @@ NOMBRES = {
     13: "Fechas de las búsquedas", 14: "Revisión por pares de la búsqueda",
     15: "Total de registros", 16: "Eliminación de duplicados",
 }
+# Ítems que solo corresponden a algunas búsquedas, según su redacción en PRISMA-S. Si el trabajo
+# no los menciona, quedan fuera de la base del indicador. Para usar otra lista, basta con
+# cambiar esta línea; por ejemplo, frozenset({2, 3, 11, 12}).
+CONDICIONALES = frozenset({2, 3, 4, 7, 11, 12, 14, 16})
 # Grupos de PRISMA-S: el número es el primer ítem de cada uno.
 SECCIONES = {1: "Fuentes de información y métodos", 8: "Estrategias de búsqueda",
              14: "Revisión por pares", 15: "Gestión de registros"}
@@ -130,6 +138,8 @@ class ItemPrismaS:
     evidencia: str = ""     # frase del trabajo que lo respalda
     coincidencia: str = ""  # parte de la frase que reconoció la regla
     nota: str = ""          # por qué se considera incompleto, si es el caso
+    condicional: bool = False  # solo corresponde a algunas búsquedas (CONDICIONALES)
+    aplica: bool = True        # False: condicional sin mención, fuera de la base
 
 
 @dataclass
@@ -145,12 +155,23 @@ class TransparenciaPrismaS:
         return len(self.items)
 
     @property
+    def aplicables(self) -> int:
+        """Ítems de la base: todos menos los condicionales que el trabajo no menciona."""
+        return sum(i.aplica for i in self.items)
+
+    @property
+    def condicionales_sin_mencion(self) -> int:
+        return self.total - self.aplicables
+
+    @property
     def indicador(self) -> float:
-        """Proporción de ítems de PRISMA-S que el trabajo informa (indicador de transparencia)."""
-        return self.informados / self.total if self.total else 0.0
+        """Proporción de los ítems aplicables que el trabajo informa (indicador de transparencia)."""
+        return self.informados / self.aplicables if self.aplicables else 0.0
 
     def a_dict(self) -> dict:
-        return {"informados": self.informados, "total": self.total, "indicador": self.indicador,
+        return {"informados": self.informados, "aplicables": self.aplicables,
+                "condicionales_sin_mencion": self.condicionales_sin_mencion, "total": self.total,
+                "indicador": self.indicador, "condicionales": sorted(CONDICIONALES),
                 "items": [asdict(i) for i in self.items]}
 
 
@@ -238,6 +259,16 @@ def evaluar_prisma_s(busqueda: InformacionBusqueda) -> TransparenciaPrismaS:
     if m := DUPLICADOS.search(texto):
         marcar(16, frase(texto, m.start(), m.end()),
                "" if PROGRAMAS.search(texto) else "no se indica el programa usado", m.group(0))
+
+    for numero in CONDICIONALES:
+        item = items[numero]
+        item.condicional = True
+        if item.informado:
+            continue
+        if numero == 16 and len(bases) > 1:
+            item.nota = "corresponde, porque el trabajo nombra más de una base"
+        else:
+            item.aplica = False
     return TransparenciaPrismaS([items[n] for n in sorted(items)])
 
 
@@ -261,12 +292,18 @@ def _recortar(texto: str, ancho: int, centro: str = "") -> str:
 
 def describir(t: TransparenciaPrismaS, ancho: int = 80) -> list[str]:
     """Lista legible, para la consola y el reporte."""
-    lineas = [f"Transparencia de la búsqueda (PRISMA-S): {t.informados} de {t.total} ítems "
-              f"informados ({porcentaje(t.indicador)})."]
+    n = t.condicionales_sin_mencion
+    sin_mencion = (f"; {n} {'condicional' if n == 1 else 'condicionales'} sin mención, "
+                   "fuera del cálculo" if n else "")
+    lineas = [f"Transparencia de la búsqueda (PRISMA-S): {t.informados} de {t.aplicables} ítems "
+              f"aplicables informados ({porcentaje(t.indicador)}){sin_mencion}."]
     for item in t.items:
-        linea = f"  [{'x' if item.informado else ' '}] {item.numero:>2}. {item.nombre}"
+        marca = "x" if item.informado else (" " if item.aplica else "-")
+        linea = f"  [{marca}] {item.numero:>2}. {item.nombre}"
         if item.informado:
             linea += f": {_recortar(item.evidencia, ancho, item.coincidencia)}"
+        elif not item.aplica:
+            linea += " (no aplica o no determinable)"
         if item.nota:
             linea += f" ({item.nota})"
         lineas.append(linea)

@@ -158,7 +158,7 @@ def _resumen(reporte: dict) -> str:
         _tarjeta("Con metadatos incorrectos", _tasa(f["tasa_metadatos_incorrectos"]),
                  f"{f['metadatos_incorrectos']} de {f['verificadas']} verificadas"),
         _tarjeta("Transparencia (PRISMA-S)", porcentaje(t["indicador"]),
-                 f"{t['informados']} de {t['total']} ítems informados"),
+                 f"{t['informados']} de {t.get('aplicables', t['total'])} ítems aplicables"),
         _tarjeta("Acceso abierto de las fuentes", _tasa(d["proporcion_acceso_abierto"]),
                  f"{d['acceso_abierto']} de {d['con_acceso_conocido']} con dato"),
         _tarjeta_completitud(reporte["desempeno"].get("completitud")),
@@ -214,6 +214,33 @@ def _fiabilidad(reporte: dict) -> str:
     return "".join(partes) + "</section>"
 
 
+def _enumerar(numeros: list[int]) -> str:
+    """[2, 3, 11] -> '2, 3 y 11'."""
+    textos = [str(n) for n in numeros]
+    return " y ".join([", ".join(textos[:-1]), textos[-1]]) if len(textos) > 1 else "".join(textos)
+
+
+def _estado_prisma(item: dict) -> str:
+    if item["informado"]:
+        return "Sí"
+    return "No" if item.get("aplica", True) else "No aplica o no determinable"
+
+
+def _criterio_condicionales(t: dict) -> str:
+    """Cómo se tratan los ítems condicionales, para el párrafo de la sección."""
+    condicionales = t.get("condicionales") or []
+    if not condicionales:
+        return ""
+    texto = (f" Los ítems condicionales ({_enumerar(condicionales)}) solo corresponden a algunas "
+             "búsquedas: si el trabajo no los menciona, no se puede saber si los omitió o si no le "
+             "correspondían, así que se marcan como «no aplica o no determinable» y no entran en el "
+             "cálculo.")
+    if 16 in condicionales:
+        texto += (" La eliminación de duplicados (16) siempre corresponde cuando el trabajo nombra "
+                  "más de una base.")
+    return texto
+
+
 def _prisma(reporte: dict) -> str:
     t = reporte["etica"]["transparencia_prisma_s"]
     b = reporte["trabajo"]["busqueda_informada"]
@@ -221,10 +248,18 @@ def _prisma(reporte: dict) -> str:
     for item in t["items"]:
         if item["numero"] in SECCIONES:
             filas.append(f'<tr class="grupo"><td colspan="3">{e(SECCIONES[item["numero"]])}</td></tr>')
-        informado = "Sí" if item["informado"] else "No"
+        nombre = f'{item["numero"]}. {e(item["nombre"])}'
+        if item.get("condicional"):
+            nombre += " <em>(condicional)</em>"
         evidencia = e(item["evidencia"]) + (f' <em>({e(item["nota"])})</em>' if item["nota"] else "")
-        filas.append(f'<tr><td>{item["numero"]}. {e(item["nombre"])}</td><td>{informado}</td>'
+        filas.append(f'<tr><td>{nombre}</td><td>{_estado_prisma(item)}</td>'
                      f'<td class="evidencia">{evidencia}</td></tr>')
+    sin_mencion = t.get("condicionales_sin_mencion", 0)
+    resumen = (f"{t['informados']} de {t.get('aplicables', t['total'])} ítems aplicables "
+               f"informados ({porcentaje(t['indicador'])})")
+    if sin_mencion:
+        resumen += (f"; {sin_mencion} {'condicional' if sin_mencion == 1 else 'condicionales'} "
+                    "sin mención, fuera del cálculo")
     datos = [
         f"Bases de datos: {e(', '.join(b['bases_de_datos']) or 'no se mencionan')}",
         f"Fechas: {e(', '.join(b['fechas']) or 'no se mencionan')}",
@@ -233,11 +268,10 @@ def _prisma(reporte: dict) -> str:
         f"de exclusión: {'sí' if b['criterios_exclusion'] else 'no'}",
     ]
     return ("<section><h2>Transparencia de la búsqueda (PRISMA-S)</h2>"
-            f"<p><strong>{t['informados']} de {t['total']} ítems informados "
-            f"({porcentaje(t['indicador'])})</strong>. Un ítem cuenta como informado si el trabajo "
-            "lo menciona, aunque sea para decir que no se hizo; la nota indica si se informa de "
-            "forma incompleta. Los ítems se reconocen con reglas sobre el texto, así que conviene "
-            "revisar la evidencia.</p>"
+            f"<p><strong>{resumen}</strong>. Un ítem cuenta como informado si el trabajo lo "
+            "menciona, aunque sea para decir que no se hizo; la nota indica si se informa de "
+            f"forma incompleta.{_criterio_condicionales(t)} Los ítems se reconocen con reglas "
+            "sobre el texto, así que conviene revisar la evidencia.</p>"
             "<h3>Lo que el trabajo informa de su búsqueda</h3><ul class=\"datos\">"
             + "".join(f"<li>{d}</li>" for d in datos) + "</ul>"
             + _tabla(["Ítem", "Informado", "Evidencia en el trabajo"], filas) + "</section>")
